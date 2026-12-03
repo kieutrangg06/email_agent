@@ -14,7 +14,11 @@ import {
   LogOut,
   UserCheck,
   LayoutDashboard,
+  AlertTriangle,
 } from 'lucide-react';
+import { API_BASE_URL } from '../lib/api';
+
+type SystemStatus = 'checking' | 'online' | 'db_down' | 'offline';
 
 export function Navbar() {
   const pathname = usePathname();
@@ -22,6 +26,8 @@ export function Navbar() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [userName, setUserName] = useState('');
   const [mounted, setMounted] = useState(false);
+  const [systemStatus, setSystemStatus] = useState<SystemStatus>('checking');
+  const [dbError, setDbError] = useState<string | null>(null);
 
   const checkAuth = () => {
     if (typeof window === 'undefined') return;
@@ -56,6 +62,43 @@ export function Navbar() {
     return () => {
       window.removeEventListener('storage', handleAuthChange);
       window.removeEventListener('auth-changed', handleAuthChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const checkHealth = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/v1/health`, { cache: 'no-store' });
+        if (!res.ok) {
+          if (active) {
+            setSystemStatus('offline');
+            setDbError(`Backend HTTP ${res.status}`);
+          }
+          return;
+        }
+        const data = await res.json();
+        if (!active) return;
+        if (data?.db === 'disconnected' || data?.status === 'degraded') {
+          setSystemStatus('db_down');
+          setDbError(data?.db_error || 'Không thể kết nối cơ sở dữ liệu PostgreSQL/Supabase');
+        } else {
+          setSystemStatus('online');
+          setDbError(null);
+        }
+      } catch {
+        if (active) {
+          setSystemStatus('offline');
+          setDbError('Không thể kết nối Backend API');
+        }
+      }
+    };
+
+    checkHealth();
+    const timer = setInterval(checkHealth, 30000);
+    return () => {
+      active = false;
+      clearInterval(timer);
     };
   }, []);
 
@@ -110,6 +153,7 @@ export function Navbar() {
   ];
 
   return (
+    <>
     <header className="border-b border-rose-150 bg-white/85 backdrop-blur-md sticky top-0 z-50 shadow-sm shadow-rose-100/30">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
         {/* Brand */}
@@ -151,10 +195,36 @@ export function Navbar() {
 
         {/* Right Status Badge */}
         <div className="flex items-center space-x-2 shrink-0">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span className="hidden sm:inline">Hệ Thống Trực Tuyến</span>
-          </div>
+          {systemStatus === 'online' && (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span className="hidden sm:inline">Hệ Thống Trực Tuyến</span>
+            </div>
+          )}
+          {systemStatus === 'checking' && (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-xs font-semibold">
+              <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+              <span className="hidden sm:inline">Đang Kết Nối...</span>
+            </div>
+          )}
+          {systemStatus === 'db_down' && (
+            <div
+              title={dbError || 'Mất kết nối CSDL'}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold"
+            >
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
+              <span className="hidden sm:inline">Mất Kết Nối CSDL</span>
+            </div>
+          )}
+          {systemStatus === 'offline' && (
+            <div
+              title={dbError || 'Backend đang khởi động hoặc ngoại tuyến'}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 border border-slate-300 text-slate-700 text-xs font-semibold"
+            >
+              <span className="w-2 h-2 rounded-full bg-slate-500"></span>
+              <span className="hidden sm:inline">Server Đang Ngủ</span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -187,5 +257,29 @@ export function Navbar() {
         })}
       </div>
     </header>
+    {systemStatus === 'db_down' && (
+      <div
+        role="alert"
+        className="bg-rose-50 border-b border-rose-200 px-4 py-2.5 text-xs sm:text-sm text-rose-800"
+      >
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>
+              <strong>Cảnh báo Cơ sở dữ liệu:</strong> Backend không thể truy vấn PostgreSQL
+              {API_BASE_URL.includes('onrender.com')
+                ? ' (Supabase Free Tier có thể đã tự tạm dừng sau 7 ngày không sử dụng — hãy vào Supabase Dashboard bấm Resume/Restore project).'
+                : ' (Hãy kiểm tra container PostgreSQL local đã chạy chưa qua ./run_all.sh).'}
+            </span>
+          </div>
+          {dbError && (
+            <code className="text-[11px] bg-rose-100/80 px-2 py-0.5 rounded text-rose-700">
+              {dbError}
+            </code>
+          )}
+        </div>
+      </div>
+    )}
+    </>
   );
 }

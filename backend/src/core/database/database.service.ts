@@ -100,6 +100,23 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     return this.pool.query<T>(text, params);
   }
 
+  async checkHealth(): Promise<{ connected: boolean; error?: string }> {
+    try {
+      await Promise.race([
+        this.pool.query('SELECT 1'),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Database health check timeout (4s)')), 4000),
+        ),
+      ]);
+      return { connected: true };
+    } catch (err: any) {
+      return {
+        connected: false,
+        error: err?.message || 'Unknown database connection error',
+      };
+    }
+  }
+
   async onModuleDestroy() {
     if (this.pool) {
       await this.pool.end();

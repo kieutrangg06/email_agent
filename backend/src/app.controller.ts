@@ -28,18 +28,24 @@ export class AppController {
   }
 
   @Get('health')
-  getHealth() {
-    return { status: 'healthy', timestamp: Date.now() };
+  async getHealth() {
+    const dbCheck = await this.db.checkHealth();
+    return {
+      status: dbCheck.connected ? 'healthy' : 'degraded',
+      db: dbCheck.connected ? 'connected' : 'disconnected',
+      ...(dbCheck.error ? { db_error: dbCheck.error } : {}),
+      timestamp: Date.now(),
+    };
   }
 
   @Get('api/health')
-  getApiHealth() {
-    return { status: 'healthy', timestamp: Date.now() };
+  async getApiHealth() {
+    return this.getHealth();
   }
 
   @Get('api/v1/health')
-  getApiV1Health() {
-    return { status: 'healthy', timestamp: Date.now() };
+  async getApiV1Health() {
+    return this.getHealth();
   }
 
   @Get('api/v1/admin/clean-and-standardize')

@@ -1,0 +1,32 @@
+name: Keep-Alive Cloud Services (Supabase & Render)
+
+on:
+  schedule:
+    # Chạy định kỳ mỗi ngày lúc 02:00 UTC (09:00 sáng giờ Việt Nam)
+    # Gọi /api/v1/health (chạy SELECT 1 trên PostgreSQL) để Supabase không bị tự tạm dừng sau 7 ngày
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+jobs:
+  keep-alive:
+    name: Ping Backend DB & Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake up & Verify Render Backend + Supabase DB
+        run: |
+          echo "Pinging Backend API health endpoint..."
+          for i in 1 2 3; do
+            RESPONSE=$(curl -sS --max-time 60 -w "\nHTTP_CODE:%{http_code}" "https://email-automation-api-a377.onrender.com/api/v1/health" || true)
+            echo "Attempt $i response:"
+            echo "$RESPONSE"
+            if echo "$RESPONSE" | grep -q '"db":"connected"'; then
+              echo "✅ Backend & Supabase DB connected!"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "⚠️ Warning: Backend responded but DB may be paused/degraded."
+
+      - name: Ping Render Frontend
+        run: |
+          curl -sS --max-time 60 -o /dev/null -w "Frontend HTTP: %{http_code}\n" "https://email-automation-vku.onrender.com" || true

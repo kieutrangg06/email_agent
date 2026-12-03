@@ -13,6 +13,7 @@ export interface CreateAuditLogDto {
 @Injectable()
 export class AuditService implements OnModuleInit {
   private readonly logger = new Logger(AuditService.name);
+  private tablesEnsured = false;
 
   constructor(private readonly db: DatabaseService) {}
 
@@ -21,6 +22,7 @@ export class AuditService implements OnModuleInit {
   }
 
   private async ensureAuditTable(): Promise<void> {
+    if (this.tablesEnsured) return;
     try {
       await this.db.query(`
         CREATE TABLE IF NOT EXISTS system_audit_logs (
@@ -36,7 +38,30 @@ export class AuditService implements OnModuleInit {
         CREATE INDEX IF NOT EXISTS idx_system_audit_logs_workflow_id ON system_audit_logs (workflow_id);
         CREATE INDEX IF NOT EXISTS idx_system_audit_logs_event_type ON system_audit_logs (event_type);
         CREATE INDEX IF NOT EXISTS idx_system_audit_logs_created_at ON system_audit_logs (created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS email_senders_reputation (
+          id SERIAL PRIMARY KEY,
+          sender_email VARCHAR(255) UNIQUE,
+          email VARCHAR(255) UNIQUE,
+          reputation_score INT DEFAULT 100,
+          failed_attempts INT DEFAULT 0,
+          is_blocked BOOLEAN DEFAULT FALSE,
+          status VARCHAR(20) DEFAULT 'neutral',
+          notes TEXT,
+          last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS email_quarantine_vault (
+          id SERIAL PRIMARY KEY,
+          sender_email VARCHAR(255),
+          subject TEXT,
+          raw_payload JSONB,
+          quarantine_reason TEXT,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
       `);
+      this.tablesEnsured = true;
     } catch (err: any) {
       this.logger.error(`Failed to ensure system_audit_logs table: ${err.message}`, err.stack);
     }
@@ -126,6 +151,7 @@ export class AuditService implements OnModuleInit {
   }
 
   async getSenderReputation(senderEmail: string) {
+    await this.ensureAuditTable();
     if (!senderEmail) {
       return { reputation_score: 85, failed_attempts: 0, is_blocked: false };
     }
@@ -145,6 +171,7 @@ export class AuditService implements OnModuleInit {
   }
 
   async saveQuarantine(dto: { sender_email: string; subject?: string; raw_payload?: any; quarantine_reason?: string }) {
+    await this.ensureAuditTable();
     const rawPayload = dto.raw_payload ? (typeof dto.raw_payload === 'string' ? dto.raw_payload : JSON.stringify(dto.raw_payload)) : '{}';
     const res = await this.db.query(
       `INSERT INTO email_quarantine_vault (sender_email, subject, raw_payload, quarantine_reason)
@@ -156,6 +183,7 @@ export class AuditService implements OnModuleInit {
   }
 
   async updateSenderStrike(dto: { sender_email: string }) {
+    await this.ensureAuditTable();
     const email = (dto.sender_email || '').trim().toLowerCase();
     await this.db.query(
       `INSERT INTO email_senders_reputation (sender_email, email, reputation_score, failed_attempts, is_blocked, status, notes)
