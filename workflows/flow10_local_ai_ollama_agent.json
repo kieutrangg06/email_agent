@@ -1,0 +1,120 @@
+{
+  "id": "flow10ailocalollama01",
+  "name": "Flow 10 - AI Local (Ollama Offline LLM + RAG)",
+  "nodes": [
+    {
+      "id": "f10-node-01",
+      "name": "Webhook Local AI Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "local-ai-ollama",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "local-ai-analyze",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "f10-node-02",
+      "name": "Call Backend Local AI + RAG (Ollama)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [520, 300],
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:4000/api/v1/ai/local-analyze",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ sender_email: $json.body?.sender_email || $json.sender_email || 'client@vku.udn.vn', subject: $json.body?.subject || $json.subject || 'Kiểm tra AI Local', body: $json.body?.body || $json.body || '' }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "f10-node-03",
+      "name": "Audit Log AI Local",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [800, 300],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:4000/api/v1/audit/logs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event_type: 'LOCAL_AI_OLLAMA_INFERENCE', workflow_id: 'flow10_local_ai_ollama_agent', description: 'Phân loại & soạn thảo phản hồi bằng AI Local (Ollama)', payload_snapshot: $json }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "f10-node-04",
+      "name": "Respond Local AI Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1080, 300],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $('Call Backend Local AI + RAG (Ollama)').first().json }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Local AI Trigger": {
+      "main": [
+        [
+          {
+            "node": "Call Backend Local AI + RAG (Ollama)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Backend Local AI + RAG (Ollama)": {
+      "main": [
+        [
+          {
+            "node": "Audit Log AI Local",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Log AI Local": {
+      "main": [
+        [
+          {
+            "node": "Respond Local AI Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

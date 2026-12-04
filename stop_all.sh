@@ -28,6 +28,9 @@ docker compose down 2>/dev/null || true
 docker rm -f enterprise_db enterprise_n8n 2>/dev/null || true
 echo "✅ Cơ sở dữ liệu và n8n đã dừng an toàn."
 
+fuser -k 11434/tcp 2>/dev/null || true
+echo "✅ AI Local (Ollama) đã dừng."
+
 echo ""
 echo "======================================================================"
 echo "🎉 TOÀN BỘ HỆ THỐNG ĐÃ ĐƯỢC TẮT HOÀN TOÀN!"

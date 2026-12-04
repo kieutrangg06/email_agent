@@ -15,10 +15,17 @@ import {
   UserCheck,
   LayoutDashboard,
   AlertTriangle,
+  Cpu,
 } from 'lucide-react';
 import { API_BASE_URL } from '../lib/api';
 
 type SystemStatus = 'checking' | 'online' | 'db_down' | 'offline';
+
+interface AiStatusInfo {
+  active_provider: 'ollama-local' | 'gemini-cloud';
+  local_ollama_available: boolean;
+  default_local_model: string;
+}
 
 export function Navbar() {
   const pathname = usePathname();
@@ -28,6 +35,7 @@ export function Navbar() {
   const [mounted, setMounted] = useState(false);
   const [systemStatus, setSystemStatus] = useState<SystemStatus>('checking');
   const [dbError, setDbError] = useState<string | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiStatusInfo | null>(null);
 
   const checkAuth = () => {
     if (typeof window === 'undefined') return;
@@ -85,6 +93,16 @@ export function Navbar() {
         } else {
           setSystemStatus('online');
           setDbError(null);
+        }
+
+        try {
+          const aiRes = await fetch(`${API_BASE_URL}/api/v1/ai/status`, { cache: 'no-store' });
+          if (aiRes.ok && active) {
+            const aiData = await aiRes.json();
+            setAiStatus(aiData);
+          }
+        } catch {
+          // Ignore optional AI status error
         }
       } catch {
         if (active) {
@@ -195,6 +213,27 @@ export function Navbar() {
 
         {/* Right Status Badge */}
         <div className="flex items-center space-x-2 shrink-0">
+          {aiStatus && (
+            <div
+              title={
+                aiStatus.local_ollama_available
+                  ? `Đang chạy AI Local Ollama (${aiStatus.default_local_model})`
+                  : 'Môi trường Cloud sử dụng Google Gemini API qua n8n'
+              }
+              className={`hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-semibold ${
+                aiStatus.local_ollama_available
+                  ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
+                  : 'bg-sky-50 border-sky-200 text-sky-700'
+              }`}
+            >
+              <Cpu className="w-3.5 h-3.5" />
+              <span>
+                {aiStatus.local_ollama_available
+                  ? `AI Local: ${aiStatus.default_local_model}`
+                  : 'AI: Gemini Cloud'}
+              </span>
+            </div>
+          )}
           {systemStatus === 'online' && (
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>

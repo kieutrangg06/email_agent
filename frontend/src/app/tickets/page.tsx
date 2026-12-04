@@ -20,6 +20,8 @@ import {
   Shield,
   Plus,
   Paperclip,
+  Cpu,
+  Sparkles,
 } from 'lucide-react';
 
 interface TriageLog {
@@ -118,6 +120,14 @@ export default function TicketsPage() {
   const [custSubject, setCustSubject] = useState('[SỰ CỐ KHẨN CẤP] Cổng đăng ký học phần DACS4 VKU bị lỗi 504');
   const [custBody, setCustBody] = useState('Kính gửi ban kỹ thuật, hệ thống đăng ký học phần bị nghẽn mạng quá tải cơ sở dữ liệu, đề nghị nâng cấp máy chủ khẩn cấp.');
   const [custAttachmentName, setCustAttachmentName] = useState('');
+
+  // AI Local (Ollama) Modal state
+  const [showLocalAiModal, setShowLocalAiModal] = useState(false);
+  const [localAiStatus, setLocalAiStatus] = useState<any>(null);
+  const [localAiSubject, setLocalAiSubject] = useState('[HỖ TRỢ KỸ THUẬT] Không đăng nhập được tài khoản CRM và cần báo giá nâng cấp');
+  const [localAiBody, setLocalAiBody] = useState('Chào bộ phận hỗ trợ, tài khoản nhân viên bên mình báo lỗi mật khẩu khi truy cập CRM từ sáng nay. Nhờ kỹ thuật kiểm tra giúp.');
+  const [localAiLoading, setLocalAiLoading] = useState(false);
+  const [localAiResult, setLocalAiResult] = useState<any>(null);
   const [custAttachmentSize, setCustAttachmentSize] = useState(0);
   const [custAttachmentContent, setCustAttachmentContent] = useState('');
   const [isSubmittingCustEmail, setIsSubmittingCustEmail] = useState(false);
@@ -469,7 +479,25 @@ export default function TicketsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+          <button
+            onClick={async () => {
+              setShowLocalAiModal(true);
+              setLocalAiResult(null);
+              try {
+                const res = await fetch(`${API_BASE_URL}/api/v1/ai/status`, { cache: 'no-store' });
+                if (res.ok) setLocalAiStatus(await res.json());
+              } catch {
+                setLocalAiStatus(null);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs sm:text-sm font-bold transition shadow-xs"
+            title="Kiểm thử mô hình AI Local (Ollama) chạy hoàn toàn trên máy chủ nội bộ"
+          >
+            <Cpu className="w-4 h-4" />
+            <span>AI Local (Ollama)</span>
+          </button>
+
           <button
             onClick={() => setShowCustomerModal(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white text-xs sm:text-sm font-bold transition shadow-md shadow-rose-200"
@@ -1484,6 +1512,158 @@ export default function TicketsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* AI Local (Ollama) Testing Modal */}
+      {showLocalAiModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-indigo-100 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-indigo-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center">
+                  <Cpu className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-slate-900 text-base">
+                    AI Local Engine (Ollama Offline LLM)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Chạy mô hình AI cục bộ trên máy trạm / VPS, kết hợp tri thức RAG nội bộ
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowLocalAiModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {localAiStatus && (
+              <div
+                className={`p-3 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                  localAiStatus.local_ollama_available
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-amber-50 border-amber-200 text-amber-800'
+                }`}
+              >
+                <div className="flex items-center gap-2 font-semibold">
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full ${
+                      localAiStatus.local_ollama_available ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                    }`}
+                  />
+                  <span>
+                    {localAiStatus.local_ollama_available
+                      ? `Ollama Local Đang Hoạt Động (${localAiStatus.default_local_model})`
+                      : 'Đang chạy trên Cloud Host (Render + PikaPods sử dụng Gemini API)'}
+                  </span>
+                </div>
+                <span className="font-mono text-[11px] opacity-80">
+                  {localAiStatus.local_endpoint || localAiStatus.cloud_fallback}
+                </span>
+              </div>
+            )}
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Tiêu đề Email kiểm thử:</label>
+                <input
+                  type="text"
+                  value={localAiSubject}
+                  onChange={(e) => setLocalAiSubject(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-indigo-400 text-xs text-slate-800"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Nội dung Email:</label>
+                <textarea
+                  rows={3}
+                  value={localAiBody}
+                  onChange={(e) => setLocalAiBody(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-indigo-400 text-xs text-slate-800"
+                />
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={localAiLoading}
+                  onClick={async () => {
+                    setLocalAiLoading(true);
+                    setLocalAiResult(null);
+                    try {
+                      const res = await fetch(`${API_BASE_URL}/api/v1/ai/local-analyze`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          sender_email: 'trangltk.24it@vku.udn.vn',
+                          subject: localAiSubject,
+                          body: localAiBody,
+                        }),
+                      });
+                      const data = await res.json();
+                      setLocalAiResult(data);
+                    } catch (err: any) {
+                      setLocalAiResult({ success: false, message: err?.message || 'Lỗi kết nối API' });
+                    } finally {
+                      setLocalAiLoading(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold transition disabled:opacity-60 cursor-pointer"
+                >
+                  <Sparkles className={`w-4 h-4 ${localAiLoading ? 'animate-spin' : ''}`} />
+                  <span>{localAiLoading ? 'Ollama Local Đang Suy Luận...' : 'Phân Tích & Soạn Nháp Bằng AI Local'}</span>
+                </button>
+              </div>
+            </div>
+
+            {localAiResult && (
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2.5 text-xs">
+                {localAiResult.success ? (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+                      <span className="font-bold text-indigo-700">
+                        ✅ Kết quả từ Model: {localAiResult.model}
+                      </span>
+                      <span className="font-mono text-[11px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded">
+                        {(localAiResult.duration_ms / 1000).toFixed(2)}s
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      <div className="bg-white p-2 rounded-xl border border-slate-200">
+                        <span className="text-[10px] text-slate-400 block">Phòng ban</span>
+                        <strong className="text-slate-800">{localAiResult.analysis?.category || 'N/A'}</strong>
+                      </div>
+                      <div className="bg-white p-2 rounded-xl border border-slate-200">
+                        <span className="text-[10px] text-slate-400 block">Mức độ ưu tiên</span>
+                        <strong className="text-rose-600">{localAiResult.analysis?.priority || 'N/A'}</strong>
+                      </div>
+                      <div className="bg-white p-2 rounded-xl border border-slate-200">
+                        <span className="text-[10px] text-slate-400 block">Cảm xúc / Spam</span>
+                        <strong className="text-slate-800">
+                          {localAiResult.analysis?.sentiment || 'neutral'} ({localAiResult.analysis?.is_spam ? 'Spam' : 'Sạch'})
+                        </strong>
+                      </div>
+                    </div>
+                    {localAiResult.analysis?.suggested_reply && (
+                      <div className="bg-white p-3 rounded-xl border border-slate-200">
+                        <span className="text-[10px] font-bold text-slate-500 block mb-1">
+                          Dự thảo phản hồi AI Local (kết hợp RAG):
+                        </span>
+                        <p className="text-slate-700 whitespace-pre-line leading-relaxed">
+                          {localAiResult.analysis.suggested_reply}
+                        </p>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-amber-800 font-medium">{localAiResult.message}</p>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

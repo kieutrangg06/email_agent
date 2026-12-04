@@ -10,6 +10,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { KnowledgeModule } from './modules/knowledge/knowledge.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { AiModule } from './modules/ai/ai.module';
 
 import { AppController } from './app.controller';
 
@@ -30,6 +31,7 @@ import { AppController } from './app.controller';
     AuditModule,
     KnowledgeModule,
     NotificationsModule,
+    AiModule,
   ],
   controllers: [AppController],
   providers: [],
