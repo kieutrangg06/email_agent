@@ -1,139 +1,110 @@
+import json
 import os
-import threading
-from typing import Any, Dict, List, Optional
-
+import spaces
+import torch
 import gradio as gr
-import uvicorn
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
-from huggingface_hub import hf_hub_download
-from llama_cpp import Llama
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
-MODEL_NAME = os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b")
-HF_REPO_ID = os.getenv("HF_REPO_ID", "Qwen/Qwen2.5-1.5B-Instruct-GGUF")
-HF_FILENAME = os.getenv("HF_FILENAME", "qwen2.5-1.5b-instruct-q4_k_m.gguf")
+os.environ.setdefault("HF_HOME", "/tmp/huggingface")
 
-_llm_lock = threading.Lock()
-_llm: Optional[Llama] = None
+MODEL_ID = os.getenv("HF_MODEL_ID", "Qwen/Qwen2.5-1.5B-Instruct")
 
-
-def get_llm() -> Llama:
-    global _llm
-    if _llm is None:
-        with _llm_lock:
-            if _llm is None:
-                model_path = hf_hub_download(repo_id=HF_REPO_ID, filename=HF_FILENAME)
-                _llm = Llama(
-                    model_path=model_path,
-                    n_ctx=4096,
-                    n_threads=max(1, (os.cpu_count() or 2)),
-                    chat_format="chatml",
-                    verbose=False,
-                )
-    return _llm
+print(f"Loading tokenizer & weights for {MODEL_ID}...")
+tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
+# Load lên CPU ở mức module; ZeroGPU sẽ cấp phát GPU khi chạy hàm @spaces.GPU
+model = AutoModelForCausalLM.from_pretrained(
+    MODEL_ID,
+    torch_dtype=torch.float16,
+    low_cpu_mem_usage=True,
+)
 
 
-def run_chat_completion(
-    messages: List[Dict[str, str]],
-    temperature: float = 0.2,
-    json_mode: bool = False,
-) -> str:
-    llm = get_llm()
-    kwargs: Dict[str, Any] = {
-        "messages": messages,
-        "temperature": temperature,
-        "max_tokens": 768,
-    }
-    if json_mode:
-        kwargs["response_format"] = {"type": "json_object"}
+@spaces.GPU(duration=60)
+def generate_reply(system_prompt: str, user_prompt: str, temperature: float = 0.2, json_mode: bool = False) -> str:
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model.to(device)
 
-    with _llm_lock:
-        result = llm.create_chat_completion(**kwargs)
-    return result["choices"][0]["message"]["content"]
+    messages = [
+        {"role": "system", "content": system_prompt or "Bạn là Trợ lý AI Email Doanh nghiệp thông minh."},
+        {"role": "user", "content": user_prompt},
+    ]
 
+    text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+    inputs = tokenizer([text], return_tensors="pt").to(device)
 
-app = FastAPI(title="Email Automation Self-Hosted Qwen2.5 API")
-
-
-@app.get("/health")
-async def health():
-    return {"status": "ok", "model": MODEL_NAME, "loaded": _llm is not None}
-
-
-@app.get("/api/tags")
-async def api_tags():
-    # Tương thích chuẩn Ollama /api/tags để Render Backend tự nhận diện
-    return {
-        "models": [
-            {
-                "name": MODEL_NAME,
-                "model": MODEL_NAME,
-                "details": {"family": "qwen2", "parameter_size": "1.5B", "quantization_level": "Q4_K_M"},
-            }
-        ]
-    }
-
-
-@app.post("/api/chat")
-async def api_chat(request: Request):
-    # Tương thích chuẩn Ollama /api/chat
-    body = await request.json()
-    messages = body.get("messages") or []
-    json_mode = body.get("format") == "json"
-    options = body.get("options") or {}
-    temperature = float(options.get("temperature", 0.2))
-
-    try:
-        content = run_chat_completion(messages, temperature=temperature, json_mode=json_mode)
-        return JSONResponse(
-            {
-                "model": MODEL_NAME,
-                "message": {"role": "assistant", "content": content},
-                "done": True,
-            }
+    do_sample = float(temperature) > 0.05
+    with torch.no_grad():
+        generated_ids = model.generate(
+            **inputs,
+            max_new_tokens=512,
+            do_sample=do_sample,
+            temperature=max(0.1, float(temperature)) if do_sample else None,
+            top_p=0.9 if do_sample else None,
+            pad_token_id=tokenizer.eos_token_id,
         )
-    except Exception as exc:
-        return JSONResponse(status_code=500, content={"error": str(exc)})
+
+    trimmed = [out_ids[len(in_ids):] for in_ids, out_ids in zip(inputs.input_ids, generated_ids)]
+    output_text = tokenizer.batch_decode(trimmed, skip_special_tokens=True)[0].strip()
+
+    if json_mode:
+        clean = output_text.replace("```json", "").replace("```", "").strip()
+        try:
+            json.loads(clean)
+            return clean
+        except Exception:
+            start = clean.find("{")
+            end = clean.rfind("}")
+            if start != -1 and end > start:
+                return clean[start : end + 1]
+    return output_text
 
 
-def gradio_test_email(subject: str, body: str) -> str:
-    prompt = (
-        "Phân loại email sau vào phòng ban (Technical/Sales/Finance/General), mức ưu tiên (P1..P4) "
-        "và viết câu trả lời ngắn gọn bằng tiếng Việt.\n"
-        f"Tiêu đề: {subject}\nNội dung: {body}"
+def api_chat_handler(system_prompt: str, user_prompt: str, temperature: float, json_mode: bool) -> str:
+    return generate_reply(system_prompt, user_prompt, temperature, json_mode)
+
+
+def ui_analyze_email(subject: str, body: str) -> str:
+    system_prompt = (
+        "Bạn là AI Email Triage & RAG Assistant. Phân tích email và trả về kết quả phân loại "
+        "(Technical/Sales/Finance/General, mức ưu tiên P1-P4) kèm câu trả lời chuyên nghiệp bằng tiếng Việt."
     )
-    return run_chat_completion(
-        [
-            {"role": "system", "content": "Bạn là Trợ lý AI Email Doanh nghiệp thông minh."},
-            {"role": "user", "content": prompt},
-        ],
-        temperature=0.2,
-    )
+    user_prompt = f"Tiêu đề: {subject}\nNội dung: {body}"
+    return generate_reply(system_prompt, user_prompt, temperature=0.2, json_mode=False)
 
 
-with gr.Blocks(title="Email Automation — Self-Hosted Qwen2.5 AI") as demo:
+with gr.Blocks(title="Email Automation — Qwen2.5 ZeroGPU AI") as demo:
     gr.Markdown(
-        "# 🤖 Email Automation — Self-Hosted Open-Source LLM (`Qwen2.5-1.5B-Instruct`)\n"
-        "Chạy trực tiếp trên **Hugging Face Gradio Space** (không tunnel), cung cấp API `/api/tags` & `/api/chat` cho Render Backend."
+        "# 🤖 Email Automation — Self-Hosted Open-Source LLM (`Qwen/Qwen2.5-1.5B-Instruct`)\n"
+        "Vận hành trên **Hugging Face ZeroGPU Free** (không dùng tunnel), cung cấp API `/gradio_api/call/chat` cho Render Backend."
     )
-    with gr.Row():
+
+    with gr.Tab("Kiểm thử trực quan"):
         subj = gr.Textbox(
             label="Tiêu đề Email",
             value="[SỰ CỐ KHẨN CẤP] Cổng đăng ký học phần VKU bị lỗi 504",
         )
-    body_box = gr.Textbox(
-        label="Nội dung Email",
-        lines=4,
-        value="Kính gửi ban kỹ thuật, sinh viên không truy cập được cổng đăng ký môn học, báo lỗi 504.",
-    )
-    btn = gr.Button("Phân tích & Soạn trả lời (Qwen2.5 Self-Hosted)", variant="primary")
-    out = gr.Textbox(label="Kết quả từ Qwen2.5-1.5B", lines=8)
-    btn.click(fn=gradio_test_email, inputs=[subj, body_box], outputs=out)
+        body_box = gr.Textbox(
+            label="Nội dung Email",
+            lines=4,
+            value="Kính gửi ban kỹ thuật, toàn bộ sinh viên không truy cập được cổng đăng ký môn học, báo lỗi 504.",
+        )
+        btn = gr.Button("Phân tích & Soạn trả lời (ZeroGPU)", variant="primary")
+        out = gr.Textbox(label="Kết quả từ Qwen2.5-1.5B", lines=8)
+        btn.click(fn=ui_analyze_email, inputs=[subj, body_box], outputs=out)
 
+    # Endpoint API ẩn sạch sẽ để Backend NestJS gọi qua /gradio_api/call/chat
+    with gr.Tab("API Bridge"):
+        sys_in = gr.Textbox(label="system_prompt")
+        usr_in = gr.Textbox(label="user_prompt")
+        temp_in = gr.Number(value=0.2, label="temperature")
+        json_in = gr.Checkbox(value=True, label="json_mode")
+        api_out = gr.Textbox(label="output")
+        api_btn = gr.Button("Invoke")
+        api_btn.click(
+            fn=api_chat_handler,
+            inputs=[sys_in, usr_in, temp_in, json_in],
+            outputs=api_out,
+            api_name="chat",
+        )
 
-app = gr.mount_gradio_app(app, demo, path="/")
-
-if __name__ == "__main__":
-    # Nạp sẵn model ở luồng nền để cổng 7860 mở tức thì tránh timeout khởi động của HF Spaces
-    threading.Thread(target=lambda: get_llm(), daemon=True).start()
-    uvicorn.run(app, host="0.0.0.0", port=7860)
+demo.queue().launch(server_name="0.0.0.0", server_port=7860)

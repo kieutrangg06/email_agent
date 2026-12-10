@@ -29,6 +29,7 @@ export class AiService {
 
   private async probeOllama(): Promise<{
     available: boolean;
+    mode: 'ollama' | 'gradio';
     endpoint: string | null;
     models: string[];
   }> {
@@ -36,6 +37,7 @@ export class AiService {
     const probeTimeoutMs = hasCustomUrl ? 6000 : 1500;
 
     for (const endpoint of this.getCandidateEndpoints()) {
+      // 1. Thử chuẩn Ollama (/api/tags)
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), probeTimeoutMs);
       try {
@@ -47,15 +49,38 @@ export class AiService {
           const models = Array.isArray(data?.models)
             ? data.models.map((m: any) => m.name).filter(Boolean)
             : [];
-          return { available: true, endpoint, models };
+          return { available: true, mode: 'ollama', endpoint, models };
         }
       } catch {
-        // Endpoint unreachable (expected on Cloud hosts without Ollama configured)
+        // Ignore and try Gradio Space probe if custom URL
       } finally {
         clearTimeout(timeout);
       }
+
+      // 2. Nếu là Hugging Face Gradio Space, thử /gradio_api/info
+      if (hasCustomUrl || endpoint.includes('hf.space')) {
+        const gController = new AbortController();
+        const gTimeout = setTimeout(() => gController.abort(), probeTimeoutMs);
+        try {
+          const gRes = await fetch(`${endpoint}/gradio_api/info`, {
+            signal: gController.signal,
+          });
+          if (gRes.ok) {
+            return {
+              available: true,
+              mode: 'gradio',
+              endpoint,
+              models: [process.env.HF_MODEL_ID || 'Qwen/Qwen2.5-1.5B-Instruct'],
+            };
+          }
+        } catch {
+          // Gradio Space unreachable or sleeping
+        } finally {
+          clearTimeout(gTimeout);
+        }
+      }
     }
-    return { available: false, endpoint: null, models: [] };
+    return { available: false, mode: 'ollama', endpoint: null, models: [] };
   }
 
   async getStatus() {
@@ -73,6 +98,84 @@ export class AiService {
       environment: isCloud ? 'cloud' : 'local',
       timestamp: new Date().toISOString(),
     };
+  }
+
+  private async callGradioChat(
+    endpoint: string,
+    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
+    jsonMode = false,
+  ): Promise<{ content: string; duration_ms: number }> {
+    const started = Date.now();
+    const systemMsg = messages.find((m) => m.role === 'system')?.content || '';
+    const userMsg = messages.find((m) => m.role === 'user')?.content || '';
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 90000);
+
+    try {
+      const initRes = await fetch(`${endpoint}/gradio_api/call/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          data: [systemMsg, userMsg, 0.2, jsonMode],
+        }),
+      });
+
+      if (!initRes.ok) {
+        const errText = await initRes.text().catch(() => '');
+        throw new Error(`Gradio Queue HTTP ${initRes.status}: ${errText}`);
+      }
+
+      const initData: any = await initRes.json();
+      const eventId = initData?.event_id;
+      if (!eventId) {
+        throw new Error('Gradio không trả về event_id');
+      }
+
+      const streamRes = await fetch(`${endpoint}/gradio_api/call/chat/${eventId}`, {
+        signal: controller.signal,
+      });
+      if (!streamRes.ok) {
+        throw new Error(`Gradio Stream HTTP ${streamRes.status}`);
+      }
+
+      const sseText = await streamRes.text();
+      let currentEvent = '';
+      for (const rawLine of sseText.split('\n')) {
+        const line = rawLine.trim();
+        if (line.startsWith('event:')) {
+          currentEvent = line.slice(6).trim();
+        } else if (line.startsWith('data:')) {
+          const payload = line.slice(5).trim();
+          if (currentEvent === 'complete') {
+            const parsed = JSON.parse(payload);
+            const content = Array.isArray(parsed) ? String(parsed[0] ?? '') : String(parsed ?? '');
+            return { content, duration_ms: Date.now() - started };
+          }
+          if (currentEvent === 'error') {
+            throw new Error(`Gradio ZeroGPU error: ${payload}`);
+          }
+        }
+      }
+
+      throw new Error('Không nhận được sự kiện complete từ Gradio Space');
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private async callLlmChat(
+    mode: 'ollama' | 'gradio',
+    endpoint: string,
+    model: string,
+    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
+    jsonMode = false,
+  ): Promise<{ content: string; duration_ms: number }> {
+    if (mode === 'gradio') {
+      return this.callGradioChat(endpoint, messages, jsonMode);
+    }
+    return this.callOllamaChat(endpoint, model, messages, jsonMode);
   }
 
   private async callOllamaChat(
@@ -162,7 +265,8 @@ Tài liệu tham khảo RAG nội bộ:
 ${ragSnippet || '(Không có tài liệu liên quan)'}`;
 
     try {
-      const result = await this.callOllamaChat(
+      const result = await this.callLlmChat(
+        probe.mode,
         probe.endpoint,
         model,
         [
@@ -216,7 +320,7 @@ ${ragSnippet || '(Không có tài liệu liên quan)'}`;
       .join('\n');
 
     try {
-      const result = await this.callOllamaChat(probe.endpoint, model, [
+      const result = await this.callLlmChat(probe.mode, probe.endpoint, model, [
         {
           role: 'system',
           content:

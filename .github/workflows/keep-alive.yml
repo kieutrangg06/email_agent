@@ -31,12 +31,12 @@ jobs:
         run: |
           curl -sS --max-time 60 -o /dev/null -w "Frontend HTTP: %{http_code}\n" "https://email-automation-vku.onrender.com" || true
 
-      - name: Ping Hugging Face Ollama Space (Optional)
+      - name: Ping Hugging Face Space (Optional)
         env:
           OLLAMA_HF_SPACE_URL: ${{ vars.OLLAMA_HF_SPACE_URL }}
         run: |
           if [ -n "$OLLAMA_HF_SPACE_URL" ]; then
-            curl -sS --max-time 60 -o /dev/null -w "HF Ollama HTTP: %{http_code}\n" "${OLLAMA_HF_SPACE_URL%/}/api/tags" || true
+            curl -sS --max-time 60 -o /dev/null -w "HF Space HTTP: %{http_code}\n" "${OLLAMA_HF_SPACE_URL%/}/gradio_api/info" || true
           else
             echo "Skipped: OLLAMA_HF_SPACE_URL variable not set."
           fi

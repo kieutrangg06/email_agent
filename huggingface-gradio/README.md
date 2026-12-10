@@ -9,8 +9,8 @@ app_file: app.py
 pinned: false
 ---
 
-# Email Automation — Self-Hosted Open-Source LLM (Gradio Free Space)
+# Email Automation — Self-Hosted Open-Source LLM (ZeroGPU Free)
 
-Chạy mô hình **`Qwen2.5-1.5B-Instruct` (GGUF Q4_K_M)** hoàn toàn miễn phí trên **Hugging Face Gradio Space** (không dùng Docker trả phí, không dùng tunnel), cung cấp đồng thời:
-- Giao diện Web Gradio để kiểm thử trực tiếp
-- REST API tương thích chuẩn Ollama (`GET /api/tags`, `POST /api/chat`) để Render Backend (`OLLAMA_BASE_URL`) gọi về trực tiếp qua HTTPS.
+Chạy mô hình **`Qwen/Qwen2.5-1.5B-Instruct`** trực tiếp trên hạ tầng **Hugging Face ZeroGPU Free** (không dùng Docker trả phí, không dùng tunnel), cung cấp đồng thời:
+- Giao diện Web Gradio kiểm thử trực tiếp
+- REST API `/gradio_api/call/chat` để Render Backend (`OLLAMA_BASE_URL`) gọi từ xa.
