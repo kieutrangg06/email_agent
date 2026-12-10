@@ -32,9 +32,12 @@ export class AiService {
     endpoint: string | null;
     models: string[];
   }> {
+    const hasCustomUrl = Boolean(process.env.OLLAMA_BASE_URL);
+    const probeTimeoutMs = hasCustomUrl ? 6000 : 1500;
+
     for (const endpoint of this.getCandidateEndpoints()) {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 1500);
+      const timeout = setTimeout(() => controller.abort(), probeTimeoutMs);
       try {
         const res = await fetch(`${endpoint}/api/tags`, {
           signal: controller.signal,
@@ -47,7 +50,7 @@ export class AiService {
           return { available: true, endpoint, models };
         }
       } catch {
-        // Endpoint unreachable (expected on Cloud hosts without local Ollama)
+        // Endpoint unreachable (expected on Cloud hosts without Ollama configured)
       } finally {
         clearTimeout(timeout);
       }
@@ -80,7 +83,7 @@ export class AiService {
   ): Promise<{ content: string; duration_ms: number }> {
     const started = Date.now();
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 45000);
+    const timeout = setTimeout(() => controller.abort(), 90000);
 
     try {
       const res = await fetch(`${endpoint}/api/chat`, {
@@ -158,31 +161,40 @@ Nội dung: ${dto.body || ''}
 Tài liệu tham khảo RAG nội bộ:
 ${ragSnippet || '(Không có tài liệu liên quan)'}`;
 
-    const result = await this.callOllamaChat(
-      probe.endpoint,
-      model,
-      [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt },
-      ],
-      true,
-    );
-
-    let parsed: any = {};
     try {
-      parsed = JSON.parse(result.content);
-    } catch {
-      parsed = { raw_response: result.content };
-    }
+      const result = await this.callOllamaChat(
+        probe.endpoint,
+        model,
+        [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        true,
+      );
 
-    return {
-      success: true,
-      provider: 'ollama-local',
-      model,
-      duration_ms: result.duration_ms,
-      rag_sources: docs.map((d) => ({ id: d.id, title: d.title, category: d.category })),
-      analysis: parsed,
-    };
+      let parsed: any = {};
+      try {
+        parsed = JSON.parse(result.content);
+      } catch {
+        parsed = { raw_response: result.content };
+      }
+
+      return {
+        success: true,
+        provider: 'ollama-local',
+        model,
+        duration_ms: result.duration_ms,
+        rag_sources: docs.map((d) => ({ id: d.id, title: d.title, category: d.category })),
+        analysis: parsed,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        provider: 'ollama-local',
+        local_ollama_available: true,
+        message: `Không thể gọi Ollama tại ${probe.endpoint}: ${err?.message || 'Timeout hoặc model đang tải'}`,
+      };
+    }
   }
 
   async chatLocal(dto: LocalChatDto) {
@@ -203,25 +215,34 @@ ${ragSnippet || '(Không có tài liệu liên quan)'}`;
       .map((d, i) => `[${i + 1}] ${d.title}: ${String(d.content || '').slice(0, 400)}`)
       .join('\n');
 
-    const result = await this.callOllamaChat(probe.endpoint, model, [
-      {
-        role: 'system',
-        content:
-          'Bạn là Trợ lý AI Nội bộ chạy hoàn toàn Offline trên Ollama Local. Trả lời ngắn gọn, chính xác bằng tiếng Việt dựa trên ngữ cảnh tri thức được cung cấp.',
-      },
-      {
-        role: 'user',
-        content: `Tài liệu nội bộ:\n${ragSnippet || '(Chưa có tài liệu khớp)'}\n\nCâu hỏi: ${dto.message}`,
-      },
-    ]);
+    try {
+      const result = await this.callOllamaChat(probe.endpoint, model, [
+        {
+          role: 'system',
+          content:
+            'Bạn là Trợ lý AI Nội bộ chạy hoàn toàn Offline trên Ollama Local. Trả lời ngắn gọn, chính xác bằng tiếng Việt dựa trên ngữ cảnh tri thức được cung cấp.',
+        },
+        {
+          role: 'user',
+          content: `Tài liệu nội bộ:\n${ragSnippet || '(Chưa có tài liệu khớp)'}\n\nCâu hỏi: ${dto.message}`,
+        },
+      ]);
 
-    return {
-      success: true,
-      provider: 'ollama-local',
-      model,
-      duration_ms: result.duration_ms,
-      reply: result.content,
-      sources: docs.map((d) => ({ id: d.id, title: d.title })),
-    };
+      return {
+        success: true,
+        provider: 'ollama-local',
+        model,
+        duration_ms: result.duration_ms,
+        reply: result.content,
+        sources: docs.map((d) => ({ id: d.id, title: d.title })),
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        provider: 'ollama-local',
+        local_ollama_available: true,
+        message: `Lỗi gọi Ollama tại ${probe.endpoint}: ${err?.message || 'Timeout'}`,
+      };
+    }
   }
 }

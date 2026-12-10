@@ -24,6 +24,7 @@ type SystemStatus = 'checking' | 'online' | 'db_down' | 'offline';
 interface AiStatusInfo {
   active_provider: 'ollama-local' | 'gemini-cloud';
   local_ollama_available: boolean;
+  local_endpoint?: string | null;
   default_local_model: string;
 }
 
@@ -217,7 +218,7 @@ export function Navbar() {
             <div
               title={
                 aiStatus.local_ollama_available
-                  ? `Đang chạy AI Local Ollama (${aiStatus.default_local_model})`
+                  ? `Đang kết nối Ollama (${aiStatus.default_local_model}) tại ${aiStatus.local_endpoint || 'localhost'}`
                   : 'Môi trường Cloud sử dụng Google Gemini API qua n8n'
               }
               className={`hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-semibold ${
@@ -229,7 +230,7 @@ export function Navbar() {
               <Cpu className="w-3.5 h-3.5" />
               <span>
                 {aiStatus.local_ollama_available
-                  ? `AI Local: ${aiStatus.default_local_model}`
+                  ? `${aiStatus.local_endpoint?.includes('hf.space') ? 'AI Ollama (HF)' : 'AI Local'}: ${aiStatus.default_local_model}`
                   : 'AI: Gemini Cloud'}
               </span>
             </div>
