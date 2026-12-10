@@ -290,11 +290,12 @@ export class TicketsService {
       FROM email_quarantine_vault
       WHERE subject NOT ILIKE '%hóa đơn%' AND subject NOT ILIKE '%hoa don%' AND subject NOT ILIKE '%vat%' AND subject NOT ILIKE '%quyết toán%'
       UNION ALL
-      SELECT id, COALESCE(payload->>'sender_email', payload->>'from', 'unknown') as sender_email, 
+      SELECT id, COALESCE(payload->>'sender_email', payload->>'senderEmail', payload->>'from', 'unknown') as sender_email, 
              COALESCE(payload->>'subject', event_type) as subject,
              event_type as reason, payload, created_at, source
       FROM system_audit_logs 
       WHERE (event_type LIKE '%QUARANTINE%' OR event_type LIKE '%BLACKLIST%' OR event_type LIKE '%SPAM%')
+        AND event_type <> 'EMAIL_QUARANTINED_SECURITY_GATE'
         AND (payload->>'subject' NOT ILIKE '%hóa đơn%' OR payload->>'subject' IS NULL)
       ORDER BY created_at DESC 
       LIMIT 100;
