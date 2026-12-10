@@ -380,33 +380,8 @@ export default function TicketsPage() {
           return;
         }
       } else {
-        const n8nWebhookUrl = process.env.NEXT_PUBLIC_N8N_WEBHOOK_URL || (API_BASE_URL.includes('localhost') ? 'http://localhost:5678/webhook/m1-flow1-ingest' : 'https://berserk-quail.pikapod.net/webhook/m1-flow1-ingest');
-
-        // 1. Gửi qua n8n Orchestrator (Tự động nhận diện n8n Local port 5678 hoặc n8n PikaPods Cloud)
+        // Gửi qua Backend Inbound API để đi qua Security Gate (chặn .exe/phishing) ➜ chuyển tiếp n8n PikaPods/Local (có Auto-Failover sang Qwen2.5 nếu Gemini 503)
         try {
-          const n8nRes = await fetch(n8nWebhookUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              sender_name: custName,
-              sender_email: custEmail,
-              subject: custSubject,
-              body: custBody,
-              attachment_name: custAttachmentName,
-              attachment_content: custAttachmentContent,
-            }),
-          });
-          const n8nBody: any = await n8nRes.json().catch(() => ({}));
-          if (n8nRes.ok && !n8nBody?.errorMessage && !n8nBody?.message?.includes('Error in workflow')) {
-            usedN8n = true;
-            data = n8nBody;
-          }
-        } catch (n8nErr) {
-          console.warn('n8n Webhook unreachable, falling back to direct API', n8nErr);
-        }
-
-        // 2. Dự phòng: Nếu n8n không phản hồi hoặc Gemini lỗi 503, gọi Backend API (tự động failover sang Qwen2.5)
-        if (!usedN8n) {
           const res = await fetch(`${API_BASE_URL}/api/v1/inbound/process-email`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -428,6 +403,29 @@ export default function TicketsPage() {
             );
             return;
           }
+          usedN8n = !data?.fallback_from_n8n && data?.action !== 'QUARANTINED';
+        } catch (apiErr) {
+          console.warn('Backend Inbound API unreachable, falling back directly to n8n webhook', apiErr);
+          const n8nWebhookUrl = process.env.NEXT_PUBLIC_N8N_WEBHOOK_URL || (API_BASE_URL.includes('localhost') ? 'http://localhost:5678/webhook/m1-flow1-ingest' : 'https://berserk-quail.pikapod.net/webhook/m1-flow1-ingest');
+          const n8nRes = await fetch(n8nWebhookUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sender_name: custName,
+              sender_email: custEmail,
+              subject: custSubject,
+              body: custBody,
+              attachment_name: custAttachmentName,
+              attachment_content: custAttachmentContent,
+            }),
+          });
+          const n8nBody: any = await n8nRes.json().catch(() => ({}));
+          if (!n8nRes.ok || n8nBody?.errorMessage) {
+            showToast('Lỗi kết nối xử lý thư', 'Không thể kết nối Backend hoặc n8n Webhook.', 'error');
+            return;
+          }
+          usedN8n = true;
+          data = n8nBody;
         }
       }
 

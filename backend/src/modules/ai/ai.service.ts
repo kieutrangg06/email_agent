@@ -485,6 +485,87 @@ ${ragSnippet || '(Không có tài liệu liên quan)'}`;
     }
   }
 
+  async checkAndQuarantineSecurityThreat(
+    dto: SelfHostedInboundDto,
+    providerLabel = 'Security Gateway',
+    aiResult?: { is_spam?: boolean; is_phishing?: boolean },
+  ): Promise<any | null> {
+    const senderEmail = (dto.sender_email || 'trangltk.24it@vku.udn.vn').trim().toLowerCase();
+    const subject = dto.subject || 'Không có tiêu đề';
+    const textBody = dto.body || '';
+    const attachmentName = dto.attachment_name || '';
+    const attachmentContent = dto.attachment_content || '';
+    const lowerAll = `${subject} ${textBody} ${attachmentName} ${attachmentContent}`.toLowerCase();
+
+    const reputation = await this.auditService
+      .getSenderReputation(senderEmail)
+      .catch(() => ({ reputation_score: 85, failed_attempts: 0, is_blocked: false }));
+
+    const hasDangerousAttachment =
+      /\.(exe|bat|cmd|vbs|scr|ps1)$/i.test(attachmentName.trim()) ||
+      /\.(exe|bat|cmd|vbs|scr|ps1)\b/i.test(`${subject} ${textBody}`);
+    const isInvoiceBusiness =
+      /(hóa đơn|hoa don|vat|invoice|quyết toán|quyet toan|đối soát|doi soat|chứng từ|chung tu)/i.test(
+        lowerAll,
+      );
+    const hasPhishingKeywords =
+      /(otp|mạo danh|mao danh|trúng thưởng|trung thuong|vietcombannk|trojan|phishing|tài khoản bị khóa|tai khoan bi khoa|xác thực.*ngay|xac thuc.*ngay|virus|malware)/i.test(
+        `${senderEmail} ${lowerAll}`,
+      );
+    const aiSaysSpam = Boolean(aiResult?.is_spam || aiResult?.is_phishing);
+
+    if (
+      !(
+        hasDangerousAttachment ||
+        reputation.is_blocked ||
+        reputation.reputation_score < 20 ||
+        (!isInvoiceBusiness && (aiSaysSpam || hasPhishingKeywords))
+      )
+    ) {
+      return null;
+    }
+
+    const reason = hasDangerousAttachment
+      ? `Phát hiện tệp thực thi nguy hiểm: ${attachmentName || 'đính kèm .exe/.bat/.vbs'}`
+      : 'Phát hiện dấu hiệu Spam / Phishing / Giả mạo ngân hàng hoặc mã độc';
+
+    await this.auditService
+      .saveQuarantine({
+        sender_email: senderEmail,
+        subject,
+        raw_payload: { ...dto, provider: providerLabel },
+        quarantine_reason: reason,
+      })
+      .catch(() => {});
+
+    await this.auditService.updateSenderStrike({ sender_email: senderEmail }).catch(() => {});
+
+    await this.mailService
+      .sendMail(
+        'tranngo170770@gmail.com',
+        `🚨 [SECURITY SOC] Cảnh báo Email Bị Cách Ly: ${senderEmail}`,
+        `<p>Cổng bảo mật (<b>${providerLabel}</b>) đã chặn và cô lập email từ <b>${senderEmail}</b>.</p><p><b>Tiêu đề:</b> ${subject}</p><p><b>Lý do:</b> ${reason}</p>`,
+        'Enterprise Security SOC',
+      )
+      .catch(() => {});
+
+    await this.auditService
+      .createLog({
+        event_type: 'EMAIL_QUARANTINED_SECURITY_GATE',
+        workflow_id: providerLabel.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+        description: reason,
+        payload_snapshot: { senderEmail, subject, providerLabel },
+      })
+      .catch(() => {});
+
+    return {
+      success: true,
+      action: 'QUARANTINED',
+      reason,
+      provider: providerLabel,
+    };
+  }
+
   // =========================================================================
   // 🚀 XỬ LÝ TOÀN BỘ LUỒNG DOANH NGHIỆP BẰNG AI SELF-HOSTED (QWEN2.5 HF / OLLAMA)
   // Tạo Triage Log, Ticket, RAG Draft (/approval), CRM Deal, Hóa Đơn & Gửi Email thật
@@ -516,12 +597,12 @@ ${ragSnippet || '(Không có tài liệu liên quan)'}`;
         ? this.defaultModel
         : probe.models[0] || this.defaultModel);
 
-    // 1. Kiểm tra danh tiếng người gửi & tệp thực thi nguy hiểm (.exe/.bat/.vbs/.sh)
-    const reputation = await this.auditService
-      .getSenderReputation(senderEmail)
-      .catch(() => ({ reputation_score: 85, failed_attempts: 0, is_blocked: false }));
+    // 1. Kiểm tra an ninh pre-check trước (tệp .exe, phishing domain, blacklist)
+    const preQuarantine = await this.checkAndQuarantineSecurityThreat(dto, probe.mode === 'gradio' ? 'hf-zerogpu-qwen2.5' : 'ollama-local');
+    if (preQuarantine) {
+      return { ...preQuarantine, model, duration_ms: 0 };
+    }
 
-    const hasDangerousAttachment = /\.(exe|bat|cmd|vbs|scr|ps1)$/i.test(attachmentName.trim());
     const isInvoiceBusiness =
       /(hóa đơn|hoa don|vat|invoice|quyết toán|quyet toan|đối soát|doi soat|chứng từ|chung tu)/i.test(
         lowerAll,
@@ -586,59 +667,14 @@ ${ragSnippet || '(Không có tài liệu)'}`;
       this.logger.warn(`Self-hosted AI JSON fallback: ${err?.message}`);
     }
 
-    const aiSaysSpam = Boolean(ai.is_spam || ai.is_phishing);
-    const hasPhishingKeywords = /(otp|mạo danh|trúng thưởng|vietcombannk|trojan|khẩn cấp.*xác thực)/i.test(
-      `${senderEmail} ${lowerAll}`,
+    // 4. Rẽ nhánh An Ninh hậu AI: Cách ly nếu Qwen2.5 phát hiện Spam / Phishing
+    const postQuarantine = await this.checkAndQuarantineSecurityThreat(
+      dto,
+      probe.mode === 'gradio' ? 'hf-zerogpu-qwen2.5' : 'ollama-local',
+      ai,
     );
-
-    // 4. Rẽ nhánh An Ninh: Cách ly nếu độc hại / Spam / Blacklist (trừ hóa đơn kế toán hợp lệ)
-    if (
-      hasDangerousAttachment ||
-      reputation.is_blocked ||
-      reputation.reputation_score < 20 ||
-      (!isInvoiceBusiness && (aiSaysSpam || hasPhishingKeywords))
-    ) {
-      const reason = hasDangerousAttachment
-        ? `Phát hiện tệp thực thi nguy hiểm: ${attachmentName}`
-        : 'AI Self-Hosted phát hiện dấu hiệu Spam / Phishing / Giả mạo';
-
-      await this.auditService
-        .saveQuarantine({
-          sender_email: senderEmail,
-          subject,
-          raw_payload: { ...dto, provider: 'self-hosted-qwen2.5', model },
-          quarantine_reason: reason,
-        })
-        .catch(() => {});
-
-      await this.auditService.updateSenderStrike({ sender_email: senderEmail }).catch(() => {});
-
-      await this.mailService
-        .sendMail(
-          'tranngo170770@gmail.com',
-          `🚨 [SECURITY SOC - Qwen2.5] Cảnh báo Email Bị Cách Ly: ${senderEmail}`,
-          `<p>Hệ thống AI Self-Hosted (<b>${model}</b>) đã chặn và cô lập email từ <b>${senderEmail}</b>.</p><p><b>Tiêu đề:</b> ${subject}</p><p><b>Lý do:</b> ${reason}</p>`,
-          'Enterprise Security SOC',
-        )
-        .catch(() => {});
-
-      await this.auditService
-        .createLog({
-          event_type: 'EMAIL_QUARANTINED_SELF_HOSTED_AI',
-          workflow_id: 'self_hosted_ai_pipeline',
-          description: reason,
-          payload_snapshot: { senderEmail, subject, model, durationMs },
-        })
-        .catch(() => {});
-
-      return {
-        success: true,
-        action: 'QUARANTINED',
-        reason,
-        provider: probe.mode === 'gradio' ? 'hf-zerogpu-qwen2.5' : 'ollama-local',
-        model,
-        duration_ms: durationMs,
-      };
+    if (postQuarantine) {
+      return { ...postQuarantine, model, duration_ms: durationMs };
     }
 
     const isSalesIntent =

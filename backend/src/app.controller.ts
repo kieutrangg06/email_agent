@@ -148,6 +148,22 @@ export class AppController {
     const attachmentName = body.attachment_name || body.filename || '';
     const attachmentContent = body.attachment_content || '';
 
+    // 0. Security Gate pre-check: chặn & cô lập ngay tệp .exe / phishing / blacklist vào Kho Cách Ly
+    const quarantined = await this.aiService.checkAndQuarantineSecurityThreat(
+      {
+        sender_name: senderName,
+        sender_email: senderEmail,
+        subject,
+        body: textBody,
+        attachment_name: attachmentName,
+        attachment_content: attachmentContent,
+      },
+      'Inbound Security Gate (n8n Pre-Filter)',
+    );
+    if (quarantined) {
+      return quarantined;
+    }
+
     // Điều phối qua n8n Webhook Orchestrator (Tự động thích ứng Localhost port 5678 hoặc Cloud PikaPods)
     const n8nBaseUrl = process.env.N8N_BASE_URL || (process.env.DATABASE_URL?.includes('supabase') ? 'https://berserk-quail.pikapod.net' : 'http://localhost:5678');
     const n8nWebhook = process.env.N8N_WEBHOOK_URL || `${n8nBaseUrl}/webhook/m1-flow1-ingest`;
