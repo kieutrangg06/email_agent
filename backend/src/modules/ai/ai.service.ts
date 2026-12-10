@@ -134,7 +134,7 @@ export class AiService {
     const userMsg = messages.find((m) => m.role === 'user')?.content || '';
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 90000);
+    const timeout = setTimeout(() => controller.abort(), 120000);
 
     try {
       const initRes = await fetch(`${endpoint}/gradio_api/call/chat`, {
@@ -210,7 +210,7 @@ export class AiService {
   ): Promise<{ content: string; duration_ms: number }> {
     const started = Date.now();
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 90000);
+    const timeout = setTimeout(() => controller.abort(), 120000);
 
     try {
       const res = await fetch(`${endpoint}/api/chat`, {
@@ -241,6 +241,27 @@ export class AiService {
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  private parseAiJson(raw: string): Record<string, any> {
+    const clean = String(raw || '').replace(/```json/gi, '').replace(/```/g, '').trim();
+    try {
+      return JSON.parse(clean);
+    } catch {
+      const start = clean.indexOf('{');
+      const end = clean.lastIndexOf('}');
+      if (start !== -1 && end > start) {
+        return JSON.parse(clean.slice(start, end + 1));
+      }
+      throw new Error('Model response is not valid JSON');
+    }
+  }
+
+  private cleanReplyBody(rawReply: string): string {
+    return String(rawReply || '')
+      .replace(/^\s*(Kính gửi[^\n]*,?\s*\n+)/i, '')
+      .replace(/\n*\s*Trân trọng[\s\S]*$/i, '')
+      .trim();
   }
 
   private async getRagContext(queryText: string): Promise<any[]> {
@@ -302,7 +323,7 @@ ${ragSnippet || '(Không có tài liệu liên quan)'}`;
 
       let parsed: any = {};
       try {
-        parsed = JSON.parse(result.content);
+        parsed = this.parseAiJson(result.content);
       } catch {
         parsed = { raw_response: result.content };
       }
@@ -419,7 +440,7 @@ ${ragSnippet || '(Không có tài liệu liên quan)'}`;
     // 2. Truy xuất tài liệu RAG nội bộ từ pgvector / knowledge_base
     const docs = await this.getRagContext(`${subject} ${textBody}`);
     const ragSnippet = docs
-      .map((d, i) => `[Tài liệu ${i + 1}: ${d.title}] ${String(d.content || '').slice(0, 350)}`)
+      .map((d, i) => `[Tài liệu ${i + 1}: ${d.title}] ${String(d.content || '').slice(0, 500)}`)
       .join('\n');
 
     // 3. Gọi Qwen2.5 Self-Hosted phân tích ngữ nghĩa, bóc tách thực thể và soạn dự thảo RAG
@@ -443,7 +464,7 @@ Phân tích email và trả về DUY NHẤT một JSON hợp lệ với cấu tr
   "subtotal": number,
   "vat_amount": number,
   "total_amount": number,
-  "suggested_reply": "thư phản hồi chi tiết bằng tiếng Việt dựa trên tài liệu RAG"
+  "suggested_reply": "Nội dung trả lời CHI TIẾT, RÕ RÀNG từng bước bằng tiếng Việt (4-8 câu cụ thể bám sát Tài liệu RAG tham khảo và yêu cầu trong email; KHÔNG viết lời chào 'Kính gửi...' hay chữ ký 'Trân trọng...' vì mẫu email tự gắn)."
 }`;
 
     const userPrompt = `Người gửi: ${senderName} <${senderEmail}>
@@ -469,8 +490,7 @@ ${ragSnippet || '(Không có tài liệu)'}`;
         true,
       );
       durationMs = llmRes.duration_ms;
-      const cleanJson = llmRes.content.replace(/```json/g, '').replace(/```/g, '').trim();
-      ai = JSON.parse(cleanJson);
+      ai = this.parseAiJson(llmRes.content);
     } catch (err: any) {
       this.logger.warn(`Self-hosted AI JSON fallback: ${err?.message}`);
     }
@@ -650,9 +670,13 @@ ${ragSnippet || '(Không có tài liệu)'}`;
         await this.mailService.notifyEnterpriseNewTicket(createdTicket).catch(() => {});
       }
 
+      const rawSuggested = this.cleanReplyBody(ai.suggested_reply || '');
+      const topRagDoc = docs[0];
       const replyBody =
-        ai.suggested_reply ||
-        `Kính gửi ${senderName},\n\nChúng tôi đã tiếp nhận yêu cầu "${subject}" (Mã vé: ${ticketCode}) và đang xử lý trong thời gian cam kết.\n\nTrân trọng,\nĐội ngũ Hỗ trợ Kỹ thuật`;
+        rawSuggested ||
+        (topRagDoc
+          ? `Hệ thống đã tiếp nhận yêu cầu "${subject}" (Mã vé: ${ticketCode}) của ${senderName}.\n\nDựa trên tài liệu hướng dẫn nội bộ (${topRagDoc.title}), xin gửi bạn thông tin xử lý chi tiết:\n${topRagDoc.content}\n\nBộ phận phụ trách (${chosenAgent.full_name || 'Chuyên viên hỗ trợ'}) sẽ theo dõi và hỗ trợ bạn cho đến khi hoàn tất.`
+          : `Hệ thống đã tiếp nhận yêu cầu "${subject}" (Mã vé: ${ticketCode}) của ${senderName} và phân công cho ${chosenAgent.full_name || 'Chuyên viên hỗ trợ'} xử lý trong thời gian cam kết.`);
 
       const draftRes = await this.draftsService.createDraft({
         ticket_code: ticketCode,
