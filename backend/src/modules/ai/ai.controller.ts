@@ -1,5 +1,10 @@
 import { Body, Controller, Get, Post } from '@nestjs/common';
-import { AiService, LocalAnalyzeDto, LocalChatDto } from './ai.service';
+import {
+  AiService,
+  LocalAnalyzeDto,
+  LocalChatDto,
+  SelfHostedInboundDto,
+} from './ai.service';
 
 @Controller('api/v1/ai')
 export class AiController {
@@ -18,5 +23,10 @@ export class AiController {
   @Post('local-chat')
   async chatLocal(@Body() body: LocalChatDto) {
     return this.aiService.chatLocal(body);
+  }
+
+  @Post('process-inbound')
+  async processInbound(@Body() body: SelfHostedInboundDto) {
+    return this.aiService.processInboundWithSelfHostedAi(body);
   }
 }

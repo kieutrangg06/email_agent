@@ -120,6 +120,7 @@ export default function TicketsPage() {
   const [custSubject, setCustSubject] = useState('[SỰ CỐ KHẨN CẤP] Cổng đăng ký học phần DACS4 VKU bị lỗi 504');
   const [custBody, setCustBody] = useState('Kính gửi ban kỹ thuật, hệ thống đăng ký học phần bị nghẽn mạng quá tải cơ sở dữ liệu, đề nghị nâng cấp máy chủ khẩn cấp.');
   const [custAttachmentName, setCustAttachmentName] = useState('');
+  const [aiEngineMode, setAiEngineMode] = useState<'gemini_n8n' | 'qwen_self_hosted'>('gemini_n8n');
 
   // AI Local (Ollama) Modal state
   const [showLocalAiModal, setShowLocalAiModal] = useState(false);
@@ -342,35 +343,13 @@ export default function TicketsPage() {
     }
     setIsSubmittingCustEmail(true);
     try {
-      const n8nWebhookUrl = process.env.NEXT_PUBLIC_N8N_WEBHOOK_URL || (API_BASE_URL.includes('localhost') ? 'http://localhost:5678/webhook/m1-flow1-ingest' : 'https://berserk-quail.pikapod.net/webhook/m1-flow1-ingest');
       let data: any = null;
       let usedN8n = false;
+      let usedQwenSelfHosted = false;
 
-      // 1. Gửi qua n8n Orchestrator (Tự động nhận diện n8n Local port 5678 hoặc n8n PikaPods Cloud)
-      try {
-        const n8nRes = await fetch(n8nWebhookUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            sender_name: custName,
-            sender_email: custEmail,
-            subject: custSubject,
-            body: custBody,
-            attachment_name: custAttachmentName,
-            attachment_content: custAttachmentContent,
-          }),
-        });
-        if (n8nRes.ok) {
-          usedN8n = true;
-          data = await n8nRes.json();
-        }
-      } catch (n8nErr) {
-        console.warn('n8n Webhook unreachable, falling back to direct API', n8nErr);
-      }
-
-      // 2. Dự phòng: Nếu n8n không phản hồi, gọi trực tiếp Backend Inbound API
-      if (!usedN8n) {
-        const res = await fetch(`${API_BASE_URL}/api/v1/inbound/process-email`, {
+      if (aiEngineMode === 'qwen_self_hosted') {
+        usedQwenSelfHosted = true;
+        const res = await fetch(`${API_BASE_URL}/api/v1/ai/process-inbound`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -383,6 +362,55 @@ export default function TicketsPage() {
           }),
         });
         data = await res.json();
+        if (!res.ok || data?.success === false) {
+          showToast(
+            'Qwen2.5 Self-Hosted chưa sẵn sàng',
+            data?.message || 'Không kết nối được Hugging Face ZeroGPU / Ollama. Hãy thử lại hoặc chọn Gemini Cloud.',
+            'error',
+          );
+          return;
+        }
+      } else {
+        const n8nWebhookUrl = process.env.NEXT_PUBLIC_N8N_WEBHOOK_URL || (API_BASE_URL.includes('localhost') ? 'http://localhost:5678/webhook/m1-flow1-ingest' : 'https://berserk-quail.pikapod.net/webhook/m1-flow1-ingest');
+
+        // 1. Gửi qua n8n Orchestrator (Tự động nhận diện n8n Local port 5678 hoặc n8n PikaPods Cloud)
+        try {
+          const n8nRes = await fetch(n8nWebhookUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sender_name: custName,
+              sender_email: custEmail,
+              subject: custSubject,
+              body: custBody,
+              attachment_name: custAttachmentName,
+              attachment_content: custAttachmentContent,
+            }),
+          });
+          if (n8nRes.ok) {
+            usedN8n = true;
+            data = await n8nRes.json();
+          }
+        } catch (n8nErr) {
+          console.warn('n8n Webhook unreachable, falling back to direct API', n8nErr);
+        }
+
+        // 2. Dự phòng: Nếu n8n không phản hồi, gọi trực tiếp Backend Inbound API
+        if (!usedN8n) {
+          const res = await fetch(`${API_BASE_URL}/api/v1/inbound/process-email`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sender_name: custName,
+              sender_email: custEmail,
+              subject: custSubject,
+              body: custBody,
+              attachment_name: custAttachmentName,
+              attachment_content: custAttachmentContent,
+            }),
+          });
+          data = await res.json();
+        }
       }
 
       if (data?.action === 'QUARANTINED') {
@@ -391,9 +419,17 @@ export default function TicketsPage() {
       } else {
         const cat = data?.category_detected || 'Technical';
         const pri = data?.priority_detected || 'P1 - Critical';
+        const qwenParts: string[] = [];
+        if (data?.ticket?.ticket_code) qwenParts.push(`Ticket ${data.ticket.ticket_code}`);
+        if (data?.draft?.id) qwenParts.push(`Draft #${data.draft.id} (/approval)`);
+        if (data?.deal?.deal_name) qwenParts.push(`Deal CRM`);
+        if (data?.invoice?.invoice_number) qwenParts.push(`Hóa đơn ${data.invoice.invoice_number}`);
+
         showToast(
           'Tiếp nhận & Xử lý thành công!',
-          usedN8n
+          usedQwenSelfHosted
+            ? `🧠 [${data?.model || 'Qwen2.5'}] Phân loại [${cat} | ${pri}] ➜ Đã tạo: ${qwenParts.join(', ') || 'Triage Log'} & gửi email thật!`
+            : usedN8n
             ? `🚀 Đã xử lý qua n8n Cloud Orchestrator (PikaPods 24/24)! Đang thực thi 9 luồng DAG!`
             : `🤖 AI Phân Loại: [${cat}] & Ưu Tiên: [${pri}] ➜ Đã phát email thật đến các hòm thư!`,
           'success'
@@ -403,7 +439,7 @@ export default function TicketsPage() {
       }
 
       setShowCustomerModal(false);
-      // Đợi 1.5 giây để n8n hoàn thành ghi dữ liệu vào CSDL rồi nạp lại
+      // Đợi 1.5 giây để n8n/Backend hoàn thành ghi dữ liệu vào CSDL rồi nạp lại
       setTimeout(() => {
         reloadAll();
       }, 1500);
@@ -1384,6 +1420,38 @@ export default function TicketsPage() {
             </div>
 
             <form onSubmit={handleSendCustomerEmail} className="space-y-3 text-xs">
+              <div className="p-2.5 rounded-2xl border border-indigo-100 bg-indigo-50/60 space-y-1.5">
+                <span className="font-bold text-slate-700 block text-[11px]">
+                  Chọn AI Engine xử lý toàn bộ quy trình (Ticket, RAG Draft, CRM, Hóa đơn, Email thật):
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAiEngineMode('gemini_n8n')}
+                    className={`p-2 rounded-xl border text-left transition cursor-pointer ${
+                      aiEngineMode === 'gemini_n8n'
+                        ? 'bg-white border-rose-400 ring-2 ring-rose-200 text-rose-800 font-bold shadow-xs'
+                        : 'bg-white/70 border-slate-200 text-slate-600 hover:border-rose-200'
+                    }`}
+                  >
+                    <div className="text-xs">✨ Gemini Cloud (n8n 9 Luồng)</div>
+                    <div className="text-[10px] font-normal opacity-80">Mặc định: PikaPods n8n + Gemini API</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAiEngineMode('qwen_self_hosted')}
+                    className={`p-2 rounded-xl border text-left transition cursor-pointer ${
+                      aiEngineMode === 'qwen_self_hosted'
+                        ? 'bg-white border-indigo-500 ring-2 ring-indigo-200 text-indigo-800 font-bold shadow-xs'
+                        : 'bg-white/70 border-slate-200 text-slate-600 hover:border-indigo-200'
+                    }`}
+                  >
+                    <div className="text-xs">🧠 Qwen2.5 Self-Hosted (HF ZeroGPU / Ollama)</div>
+                    <div className="text-[10px] font-normal opacity-80">Chạy toàn luồng bằng AI nguồn mở tự host</div>
+                  </button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Họ và tên người gửi:</label>
@@ -1595,17 +1663,21 @@ export default function TicketsPage() {
                     setLocalAiLoading(true);
                     setLocalAiResult(null);
                     try {
-                      const res = await fetch(`${API_BASE_URL}/api/v1/ai/local-analyze`, {
+                      const res = await fetch(`${API_BASE_URL}/api/v1/ai/process-inbound`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
-                          sender_email: 'trangltk.24it@vku.udn.vn',
+                          sender_name: custName || 'Lê Thị Kiều Trang',
+                          sender_email: custEmail || 'trangltk.24it@vku.udn.vn',
                           subject: localAiSubject,
                           body: localAiBody,
                         }),
                       });
                       const data = await res.json();
                       setLocalAiResult(data);
+                      if (data?.success) {
+                        reloadAll();
+                      }
                     } catch (err: any) {
                       setLocalAiResult({ success: false, message: err?.message || 'Lỗi kết nối API' });
                     } finally {
@@ -1615,7 +1687,7 @@ export default function TicketsPage() {
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold transition disabled:opacity-60 cursor-pointer"
                 >
                   <Sparkles className={`w-4 h-4 ${localAiLoading ? 'animate-spin' : ''}`} />
-                  <span>{localAiLoading ? 'Ollama Local Đang Suy Luận...' : 'Phân Tích & Soạn Nháp Bằng AI Local'}</span>
+                  <span>{localAiLoading ? 'Qwen2.5 Đang Xử Lý Toàn Hệ Thống...' : 'Chạy Toàn Quy Trình Bằng Qwen2.5 / AI Local'}</span>
                 </button>
               </div>
             </div>
@@ -1632,14 +1704,56 @@ export default function TicketsPage() {
                         {(localAiResult.duration_ms / 1000).toFixed(2)}s
                       </span>
                     </div>
+
+                    {localAiResult.action === 'QUARANTINED' ? (
+                      <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3 rounded-xl font-semibold">
+                        🛡️ Đã cô lập vào Kho Cách Ly An Ninh (Quarantine Vault): {localAiResult.reason}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-2 text-[11px]">
+                        <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 font-bold">
+                          ✓ Đã ghi Triage &amp; Audit Log
+                        </span>
+                        {localAiResult.ticket?.ticket_code && (
+                          <span className="px-2.5 py-1 rounded-lg bg-sky-100 text-sky-800 font-bold">
+                            🎫 Ticket: {localAiResult.ticket.ticket_code}
+                          </span>
+                        )}
+                        {localAiResult.draft?.id && (
+                          <a
+                            href="/approval"
+                            className="px-2.5 py-1 rounded-lg bg-indigo-100 text-indigo-800 font-bold hover:underline"
+                          >
+                            ✍️ Nháp RAG #{localAiResult.draft.id} (Mở /approval)
+                          </a>
+                        )}
+                        {localAiResult.deal?.deal_name && (
+                          <a
+                            href="/crm"
+                            className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 font-bold hover:underline"
+                          >
+                            💼 Deal CRM: {localAiResult.deal.deal_name}
+                          </a>
+                        )}
+                        {localAiResult.invoice?.invoice_number && (
+                          <a
+                            href="/invoices"
+                            className="px-2.5 py-1 rounded-lg bg-purple-100 text-purple-800 font-bold hover:underline"
+                          >
+                            🧾 Hóa đơn: {localAiResult.invoice.invoice_number}
+                          </a>
+                        )}
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       <div className="bg-white p-2 rounded-xl border border-slate-200">
                         <span className="text-[10px] text-slate-400 block">Phòng ban</span>
-                        <strong className="text-slate-800">{localAiResult.analysis?.category || 'N/A'}</strong>
+                        <strong className="text-slate-800">{localAiResult.analysis?.category || localAiResult.category_detected || 'N/A'}</strong>
                       </div>
                       <div className="bg-white p-2 rounded-xl border border-slate-200">
                         <span className="text-[10px] text-slate-400 block">Mức độ ưu tiên</span>
-                        <strong className="text-rose-600">{localAiResult.analysis?.priority || 'N/A'}</strong>
+                        <strong className="text-rose-600">{localAiResult.analysis?.priority || localAiResult.priority_detected || 'N/A'}</strong>
                       </div>
                       <div className="bg-white p-2 rounded-xl border border-slate-200">
                         <span className="text-[10px] text-slate-400 block">Cảm xúc / Spam</span>
@@ -1651,7 +1765,7 @@ export default function TicketsPage() {
                     {localAiResult.analysis?.suggested_reply && (
                       <div className="bg-white p-3 rounded-xl border border-slate-200">
                         <span className="text-[10px] font-bold text-slate-500 block mb-1">
-                          Dự thảo phản hồi AI Local (kết hợp RAG):
+                          Dự thảo phản hồi AI (đã lưu RAG /approval):
                         </span>
                         <p className="text-slate-700 whitespace-pre-line leading-relaxed">
                           {localAiResult.analysis.suggested_reply}
