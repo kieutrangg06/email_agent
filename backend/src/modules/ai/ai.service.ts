@@ -137,9 +137,14 @@ export class AiService {
     const timeout = setTimeout(() => controller.abort(), 120000);
 
     try {
+      const hfToken = process.env.HF_TOKEN?.trim();
+      const authHeaders: Record<string, string> = hfToken
+        ? { Authorization: `Bearer ${hfToken}` }
+        : {};
+
       const initRes = await fetch(`${endpoint}/gradio_api/call/chat`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         signal: controller.signal,
         body: JSON.stringify({
           data: [systemMsg, userMsg, 0.2, jsonMode],
@@ -158,6 +163,7 @@ export class AiService {
       }
 
       const streamRes = await fetch(`${endpoint}/gradio_api/call/chat/${eventId}`, {
+        headers: authHeaders,
         signal: controller.signal,
       });
       if (!streamRes.ok) {
