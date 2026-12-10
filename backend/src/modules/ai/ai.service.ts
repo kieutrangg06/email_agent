@@ -333,6 +333,19 @@ export class AiService {
     throw new Error('Model response is not valid JSON');
   }
 
+  private normalizeSentimentVi(raw: any, priority = ''): string {
+    const s = String(raw || '').trim().toLowerCase();
+    if (
+      priority.includes('P1') ||
+      /(khẩn cấp|khan cap|urgent|critical|emergency)/i.test(s)
+    ) {
+      return 'Khẩn cấp';
+    }
+    if (/(tích cực|tich cuc|positive|happy|excited)/i.test(s)) return 'Tích cực';
+    if (/(tiêu cực|tieu cuc|negative|angry|frustrated|unhappy)/i.test(s)) return 'Tiêu cực';
+    return 'Trung lập';
+  }
+
   private cleanReplyBody(rawReply: string): string {
     return String(rawReply || '')
       .replace(/^\s*(Kính gửi|Xin chào|Chào|Dear)[^\n]*,?\s*\n+/i, '')
@@ -628,27 +641,28 @@ ${ragSnippet || '(Không có tài liệu)'}`;
       };
     }
 
-    // 5. Chuẩn hóa phân loại phòng ban & SLA chuẩn ITIL
+    const isSalesIntent =
+      /(báo giá|bao gia|hỏi giá|hoi gia|demo|mua phần mềm|mua goi|tư vấn triển khai|tu van|hợp đồng|hop dong|enterprise|ngân sách|ngan sach)/i.test(
+        lowerAll,
+      );
+    const isGeneralProcedure =
+      /(thủ tục|thu tuc|hành chính|hanh chinh|thẻ từ|the tu|gửi xe|gui xe|xe máy|xe may|vé xe|ve xe|giờ làm việc|nhan su moi|nhân sự mới)/i.test(
+        lowerAll,
+      );
+    const isTechIssue =
+      /(sập|sap|504|500|outage|lỗi|loi|error|bug|kỹ thuật|ky thuat|đăng nhập|dang nhap|mật khẩu|mat khau|server|database|nghẽn|nghen|không thể truy cập|khong the truy cap|crash)/i.test(
+        lowerAll,
+      );
+
+    // 5. Chuẩn hóa phân loại phòng ban & SLA chuẩn ITIL (ưu tiên ngữ cảnh nghiệp vụ rõ ràng)
     let category: 'Technical' | 'Sales' | 'Finance' | 'General' = 'General';
     const rawCat = String(ai.category || '').toLowerCase();
     if (isInvoiceBusiness || rawCat.includes('fin')) category = 'Finance';
-    else if (
-      /(sập|sap|504|500|outage|lỗi|error|bug|kỹ thuật|ky thuat|đăng nhập|dang nhap|server|database)/i.test(
-        lowerAll,
-      ) ||
-      rawCat.includes('tech')
-    ) {
-      category = 'Technical';
-    } else if (
-      /(báo giá|bao gia|demo|mua|tư vấn|tu van|hợp đồng|enterprise|triển khai|ngân sách)/i.test(
-        lowerAll,
-      ) ||
-      rawCat.includes('sale')
-    ) {
-      category = 'Sales';
-    } else {
-      category = 'General';
-    }
+    else if (isSalesIntent) category = 'Sales';
+    else if (isGeneralProcedure && !/(504|500|sập|sap|database|server|outage)/i.test(lowerAll)) category = 'General';
+    else if (isTechIssue || rawCat.includes('tech')) category = 'Technical';
+    else if (rawCat.includes('sale')) category = 'Sales';
+    else category = 'General';
 
     const departmentMap: Record<string, string> = {
       Technical: 'TECH',
@@ -678,6 +692,8 @@ ${ragSnippet || '(Không có tài liệu)'}`;
       priority = 'P4 - Low';
     }
 
+    const sentimentVi = this.normalizeSentimentVi(ai.sentiment, priority);
+
     const confidence = Math.min(
       100,
       Math.max(50, Number(ai.confidence_score || 88) <= 1 ? Number(ai.confidence_score) * 100 : Number(ai.confidence_score || 88)),
@@ -692,7 +708,7 @@ ${ragSnippet || '(Không có tài liệu)'}`;
       department,
       category,
       priority,
-      sentiment: ai.sentiment || (priority.includes('P1') ? 'Khan cap' : 'neutral'),
+      sentiment: sentimentVi,
       confidence_score: confidence / 100,
       urgency_reason: ai.urgency_reason || `Phân loại bởi ${model}`,
     });
@@ -874,9 +890,9 @@ ${ragSnippet || '(Không có tài liệu)'}`;
         is_spam: false,
         category,
         priority,
-        sentiment: ai.sentiment || 'neutral',
+        sentiment: sentimentVi,
         urgency_reason: ai.urgency_reason || '',
-        suggested_reply: createdDraft?.draft_content || ai.suggested_reply || '',
+        suggested_reply: createdDraft?.proposed_body || ai.suggested_reply || '',
       },
     };
   }

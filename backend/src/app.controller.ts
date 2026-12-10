@@ -1,12 +1,14 @@
 import { Controller, Get, Post, Body } from '@nestjs/common';
 import { DatabaseService } from './core/database/database.service';
 import { MailService } from './core/mail/mail.service';
+import { AiService } from './modules/ai/ai.service';
 
 @Controller()
 export class AppController {
   constructor(
     private readonly db: DatabaseService,
     private readonly mailService: MailService,
+    private readonly aiService: AiService,
   ) {}
 
   @Get()
@@ -150,6 +152,7 @@ export class AppController {
     const n8nBaseUrl = process.env.N8N_BASE_URL || (process.env.DATABASE_URL?.includes('supabase') ? 'https://berserk-quail.pikapod.net' : 'http://localhost:5678');
     const n8nWebhook = process.env.N8N_WEBHOOK_URL || `${n8nBaseUrl}/webhook/m1-flow1-ingest`;
     
+    let n8nErrorReason = '';
     try {
       const n8nRes = await fetch(n8nWebhook, {
         method: 'POST',
@@ -164,21 +167,48 @@ export class AppController {
         }),
       });
 
-      const data = await n8nRes.json().catch(() => ({}));
-      return {
-        success: true,
-        message: 'Email đã được chuyển giao thành công cho n8n Orchestrator',
-        orchestrator: n8nBaseUrl.includes('localhost') ? 'n8n Local (Port 5678)' : 'n8n Cloud (PikaPods)',
-        data,
-        timestamp: new Date().toISOString(),
-      };
+      const data: any = await n8nRes.json().catch(() => ({}));
+      if (n8nRes.ok && !data?.errorMessage && !data?.message?.includes('Error in workflow')) {
+        return {
+          success: true,
+          message: 'Email đã được chuyển giao thành công cho n8n Orchestrator',
+          orchestrator: n8nBaseUrl.includes('localhost') ? 'n8n Local (Port 5678)' : 'n8n Cloud (PikaPods)',
+          data,
+          timestamp: new Date().toISOString(),
+        };
+      }
+      n8nErrorReason = data?.errorMessage || data?.message || `n8n HTTP ${n8nRes.status}`;
     } catch (err: any) {
-      console.warn();
+      n8nErrorReason = err?.message || 'n8n unreachable';
+    }
+
+    // Tự động chuyển dự phòng sang Qwen2.5 Self-Hosted nếu Gemini/n8n đang quá tải (503) hoặc gặp sự cố
+    const selfHostedRes: any = await this.aiService
+      .processInboundWithSelfHostedAi({
+        sender_name: senderName,
+        sender_email: senderEmail,
+        subject,
+        body: textBody,
+        attachment_name: attachmentName,
+        attachment_content: attachmentContent,
+      })
+      .catch((err: any) => ({ success: false, message: err?.message }));
+
+    if (selfHostedRes?.success) {
       return {
-        success: false,
-        error: err.message,
+        ...selfHostedRes,
+        fallback_from_n8n: true,
+        n8n_error: n8nErrorReason,
+        orchestrator: `${selfHostedRes.model || 'Qwen2.5'} (Auto-Failover từ Gemini/n8n)`,
       };
     }
+
+    return {
+      success: false,
+      message: `n8n/Gemini gặp sự cố (${n8nErrorReason}) và Self-Hosted AI dự phòng chưa sẵn sàng.`,
+      n8n_error: n8nErrorReason,
+      timestamp: new Date().toISOString(),
+    };
   }
 
   // =========================================================================

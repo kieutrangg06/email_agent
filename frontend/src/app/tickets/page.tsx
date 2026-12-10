@@ -176,6 +176,15 @@ export default function TicketsPage() {
     return 'P4 - Low';
   };
 
+  const formatSentimentVi = (s?: string) => {
+    const val = (s || '').trim().toLowerCase();
+    if (!val || val === 'neutral' || val === 'trung lập' || val === 'trung lap') return 'Trung lập';
+    if (/(khẩn cấp|khan cap|urgent|critical)/i.test(val)) return 'Khẩn cấp';
+    if (/(positive|tích cực|tich cuc)/i.test(val)) return 'Tích cực';
+    if (/(negative|tiêu cực|tieu cuc|angry)/i.test(val)) return 'Tiêu cực';
+    return s || 'Trung lập';
+  };
+
   const formatSlaBadge = (deadline?: string, priority?: string, createdAt?: string) => {
     let target = deadline ? new Date(deadline) : null;
     const normPri = formatPriority(priority);
@@ -387,15 +396,16 @@ export default function TicketsPage() {
               attachment_content: custAttachmentContent,
             }),
           });
-          if (n8nRes.ok) {
+          const n8nBody: any = await n8nRes.json().catch(() => ({}));
+          if (n8nRes.ok && !n8nBody?.errorMessage && !n8nBody?.message?.includes('Error in workflow')) {
             usedN8n = true;
-            data = await n8nRes.json();
+            data = n8nBody;
           }
         } catch (n8nErr) {
           console.warn('n8n Webhook unreachable, falling back to direct API', n8nErr);
         }
 
-        // 2. Dự phòng: Nếu n8n không phản hồi, gọi trực tiếp Backend Inbound API
+        // 2. Dự phòng: Nếu n8n không phản hồi hoặc Gemini lỗi 503, gọi Backend API (tự động failover sang Qwen2.5)
         if (!usedN8n) {
           const res = await fetch(`${API_BASE_URL}/api/v1/inbound/process-email`, {
             method: 'POST',
@@ -410,6 +420,14 @@ export default function TicketsPage() {
             }),
           });
           data = await res.json();
+          if (!res.ok || data?.success === false) {
+            showToast(
+              'Gemini / n8n đang quá tải (503)',
+              data?.message || 'Không thể xử lý email qua n8n hoặc Self-Hosted AI dự phòng. Vui lòng thử lại.',
+              'error',
+            );
+            return;
+          }
         }
       }
 
@@ -429,6 +447,8 @@ export default function TicketsPage() {
           'Tiếp nhận & Xử lý thành công!',
           usedQwenSelfHosted
             ? `🧠 [${data?.model || 'Qwen2.5'}] Phân loại [${cat} | ${pri}] ➜ Đã tạo: ${qwenParts.join(', ') || 'Triage Log'} & gửi email thật!`
+            : data?.fallback_from_n8n
+            ? `⚡ Gemini n8n đang nghẽn (503) ➜ Tự động chuyển sang [${data?.model || 'Qwen2.5'}]: [${cat} | ${pri}] (${qwenParts.join(', ') || 'Đã xử lý'})!`
             : usedN8n
             ? `🚀 Đã xử lý qua n8n Cloud Orchestrator (PikaPods 24/24)! Đang thực thi 9 luồng DAG!`
             : `🤖 AI Phân Loại: [${cat}] & Ưu Tiên: [${pri}] ➜ Đã phát email thật đến các hòm thư!`,
@@ -791,7 +811,7 @@ export default function TicketsPage() {
                         </td>
 
                         <td className="py-3.5 px-3">
-                          <span className="text-slate-600 font-medium">{log.sentiment}</span>
+                          <span className="text-slate-600 font-medium">{formatSentimentVi(log.sentiment)}</span>
                         </td>
 
                         <td className="py-3.5 px-4 font-mono text-[11px] text-slate-500">
@@ -1749,16 +1769,16 @@ export default function TicketsPage() {
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       <div className="bg-white p-2 rounded-xl border border-slate-200">
                         <span className="text-[10px] text-slate-400 block">Phòng ban</span>
-                        <strong className="text-slate-800">{localAiResult.analysis?.category || localAiResult.category_detected || 'N/A'}</strong>
+                        <strong className="text-slate-800">{localAiResult.category_detected || localAiResult.analysis?.category || 'N/A'}</strong>
                       </div>
                       <div className="bg-white p-2 rounded-xl border border-slate-200">
                         <span className="text-[10px] text-slate-400 block">Mức độ ưu tiên</span>
-                        <strong className="text-rose-600">{localAiResult.analysis?.priority || localAiResult.priority_detected || 'N/A'}</strong>
+                        <strong className="text-rose-600">{localAiResult.priority_detected || localAiResult.analysis?.priority || 'N/A'}</strong>
                       </div>
                       <div className="bg-white p-2 rounded-xl border border-slate-200">
                         <span className="text-[10px] text-slate-400 block">Cảm xúc / Spam</span>
                         <strong className="text-slate-800">
-                          {localAiResult.analysis?.sentiment || 'neutral'} ({localAiResult.analysis?.is_spam ? 'Spam' : 'Sạch'})
+                          {formatSentimentVi(localAiResult.analysis?.sentiment)} ({localAiResult.analysis?.is_spam ? 'Spam' : 'Sạch'})
                         </strong>
                       </div>
                     </div>
