@@ -37,3 +37,7 @@ yarn-error.log*
 Thumbs.db
 *.tsbuildinfo
 scratch/
+
+# Python cache
+__pycache__/
+*.py[cod]
