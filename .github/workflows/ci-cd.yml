@@ -63,9 +63,39 @@ jobs:
         with:
           context: ./frontend
           file: ./frontend/Dockerfile
+          build-args: |
+            NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL || 'https://email-automation-api-a377.onrender.com' }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/email-automation-frontend:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/email-automation-frontend:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy-production:
+    name: Trigger CD Deploy (Render Docker Hub Pull)
+    needs: [build-and-push-backend, build-and-push-frontend]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render Backend Deploy Hook
+        env:
+          RENDER_BACKEND_DEPLOY_HOOK: ${{ secrets.RENDER_BACKEND_DEPLOY_HOOK }}
+        run: |
+          if [ -n "$RENDER_BACKEND_DEPLOY_HOOK" ]; then
+            curl -fsS -X POST "$RENDER_BACKEND_DEPLOY_HOOK"
+            echo "✅ Triggered Render Backend deploy from Docker Hub image!"
+          else
+            echo "ℹ️ RENDER_BACKEND_DEPLOY_HOOK chưa được thêm vào GitHub Secrets (bỏ qua bước trigger)."
+          fi
+
+      - name: Trigger Render Frontend Deploy Hook
+        env:
+          RENDER_FRONTEND_DEPLOY_HOOK: ${{ secrets.RENDER_FRONTEND_DEPLOY_HOOK }}
+        run: |
+          if [ -n "$RENDER_FRONTEND_DEPLOY_HOOK" ]; then
+            curl -fsS -X POST "$RENDER_FRONTEND_DEPLOY_HOOK"
+            echo "✅ Triggered Render Frontend deploy from Docker Hub image!"
+          else
+            echo "ℹ️ RENDER_FRONTEND_DEPLOY_HOOK chưa được thêm vào GitHub Secrets (bỏ qua bước trigger)."
+          fi

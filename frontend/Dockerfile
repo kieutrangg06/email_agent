@@ -15,6 +15,10 @@ RUN npm install
 COPY . .
 RUN mkdir -p public
 
+# Pass API URL at build time (fallback to Render API for Cloud Docker Hub image)
+ARG NEXT_PUBLIC_API_URL=https://email-automation-api-a377.onrender.com
+ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+
 # Build Next.js for production
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
@@ -38,4 +42,4 @@ COPY --from=builder /app/public ./public
 
 EXPOSE 3000
 
-CMD ["npm", "start"]
+CMD ["sh", "-c", "npx next start -H 0.0.0.0 -p ${PORT:-3000}"]
