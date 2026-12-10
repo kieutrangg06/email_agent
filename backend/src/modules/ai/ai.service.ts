@@ -293,20 +293,50 @@ export class AiService {
     const clean = String(raw || '').replace(/```json/gi, '').replace(/```/g, '').trim();
     const start = clean.indexOf('{');
     const end = clean.lastIndexOf('}');
-    const slice = start !== -1 && end > start ? clean.slice(start, end + 1) : clean;
+    const base =
+      start !== -1
+        ? end > start
+          ? clean.slice(start, end + 1)
+          : clean.slice(start)
+        : clean;
 
-    try {
-      return JSON.parse(slice);
-    } catch {
-      const repaired = this.escapeControlCharsInJsonStrings(slice);
-      return JSON.parse(repaired);
+    const repaired = this.escapeControlCharsInJsonStrings(base);
+    const candidates = [base, repaired, `${repaired}}`, `${repaired}"}`];
+
+    for (const candidate of candidates) {
+      try {
+        const parsed = JSON.parse(candidate);
+        if (parsed && typeof parsed === 'object') {
+          return parsed;
+        }
+      } catch {
+        // try next repair candidate
+      }
     }
+
+    const extractStr = (key: string): string => {
+      const m = repaired.match(new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`, 's'));
+      return m ? m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"').trim() : '';
+    };
+    const suggested = extractStr('suggested_reply');
+    if (suggested) {
+      return {
+        is_spam: /"is_spam"\s*:\s*true/i.test(repaired),
+        category: extractStr('category') || 'General',
+        priority: extractStr('priority') || 'P3 - Medium',
+        sentiment: extractStr('sentiment') || 'neutral',
+        urgency_reason: extractStr('urgency_reason'),
+        suggested_reply: suggested,
+      };
+    }
+
+    throw new Error('Model response is not valid JSON');
   }
 
   private cleanReplyBody(rawReply: string): string {
     return String(rawReply || '')
-      .replace(/^\s*(Kính gửi[^\n]*,?\s*\n+)/i, '')
-      .replace(/\n*\s*Trân trọng[\s\S]*$/i, '')
+      .replace(/^\s*(Kính gửi|Xin chào|Chào)[^\n]*,?\s*\n+/i, '')
+      .replace(/\n*\s*(Trân trọng|Thân ái|\[Your Name\])[\s\S]*$/i, '')
       .trim();
   }
 
