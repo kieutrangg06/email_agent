@@ -83,8 +83,15 @@ jobs:
           RENDER_BACKEND_DEPLOY_HOOK: ${{ secrets.RENDER_BACKEND_DEPLOY_HOOK }}
         run: |
           if [ -n "$RENDER_BACKEND_DEPLOY_HOOK" ]; then
-            curl -fsS -X POST "$RENDER_BACKEND_DEPLOY_HOOK"
-            echo "✅ Triggered Render Backend deploy from Docker Hub image!"
+            HOOK_URL=$(echo "$RENDER_BACKEND_DEPLOY_HOOK" | tr -d '[:space:]')
+            HTTP_CODE=$(curl -sS --retry 3 --retry-delay 5 --max-time 30 -o /tmp/be_hook.txt -w "%{http_code}" -X POST "$HOOK_URL" || echo "000")
+            echo "Render Backend Hook HTTP: $HTTP_CODE"
+            cat /tmp/be_hook.txt || true
+            if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+              echo "::error::Render Backend Deploy Hook failed with HTTP $HTTP_CODE"
+              exit 1
+            fi
+            echo "✅ Triggered Render Backend deploy!"
           else
             echo "ℹ️ RENDER_BACKEND_DEPLOY_HOOK chưa được thêm vào GitHub Secrets (bỏ qua bước trigger)."
           fi
@@ -94,8 +101,15 @@ jobs:
           RENDER_FRONTEND_DEPLOY_HOOK: ${{ secrets.RENDER_FRONTEND_DEPLOY_HOOK }}
         run: |
           if [ -n "$RENDER_FRONTEND_DEPLOY_HOOK" ]; then
-            curl -fsS -X POST "$RENDER_FRONTEND_DEPLOY_HOOK"
-            echo "✅ Triggered Render Frontend deploy from Docker Hub image!"
+            HOOK_URL=$(echo "$RENDER_FRONTEND_DEPLOY_HOOK" | tr -d '[:space:]')
+            HTTP_CODE=$(curl -sS --retry 3 --retry-delay 5 --max-time 30 -o /tmp/fe_hook.txt -w "%{http_code}" -X POST "$HOOK_URL" || echo "000")
+            echo "Render Frontend Hook HTTP: $HTTP_CODE"
+            cat /tmp/fe_hook.txt || true
+            if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+              echo "::error::Render Frontend Deploy Hook failed with HTTP $HTTP_CODE"
+              exit 1
+            fi
+            echo "✅ Triggered Render Frontend deploy!"
           else
             echo "ℹ️ RENDER_FRONTEND_DEPLOY_HOOK chưa được thêm vào GitHub Secrets (bỏ qua bước trigger)."
           fi
