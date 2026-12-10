@@ -259,18 +259,27 @@ export class KnowledgeService implements OnModuleInit {
             `SELECT id, title, topic, keywords, content, category, created_at, updated_at
              FROM knowledge_base`,
           );
-          const ranked = allRes.rows
+          const rankedAll = allRes.rows
             .map((row: any) => {
-              const haystack = `${row.title || ''} ${row.topic || ''} ${row.keywords || ''} ${row.content || ''}`.toLowerCase();
-              const hits = tokens.filter((t) => haystack.includes(t)).length;
+              const titleText = `${row.title || ''} ${row.topic || ''} ${row.keywords || ''}`.toLowerCase();
+              const bodyText = `${row.content || ''}`.toLowerCase();
+              const score = tokens.reduce((acc, t) => {
+                if (titleText.includes(t)) return acc + 3;
+                if (bodyText.includes(t)) return acc + 1;
+                return acc;
+              }, 0);
               return {
                 ...row,
-                hits,
-                similarity: hits > 0 ? Math.min(0.98, 0.72 + hits * 0.05) : 0,
+                hits: score,
+                similarity: score > 0 ? Math.min(0.98, 0.72 + score * 0.02) : 0,
               };
             })
             .filter((r: any) => r.hits > 0)
-            .sort((a: any, b: any) => b.hits - a.hits || b.id - a.id)
+            .sort((a: any, b: any) => b.hits - a.hits || b.id - a.id);
+
+          const topScore = rankedAll[0]?.hits || 0;
+          const ranked = rankedAll
+            .filter((r: any) => r.hits >= Math.max(2, Math.floor(topScore * 0.45)))
             .slice(0, limit);
 
           if (ranked.length > 0) {

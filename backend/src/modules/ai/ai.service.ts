@@ -335,8 +335,8 @@ export class AiService {
 
   private cleanReplyBody(rawReply: string): string {
     return String(rawReply || '')
-      .replace(/^\s*(Kính gửi|Xin chào|Chào)[^\n]*,?\s*\n+/i, '')
-      .replace(/\n*\s*(Trân trọng|Thân ái|\[Your Name\])[\s\S]*$/i, '')
+      .replace(/^\s*(Kính gửi|Xin chào|Chào|Dear)[^\n]*,?\s*\n+/i, '')
+      .replace(/\n*\s*(Trân trọng|Thân ái|Best regards|Sincerely|\[Your Name\])[\s\S]*$/i, '')
       .trim();
   }
 
@@ -368,14 +368,15 @@ export class AiService {
       .join('\n');
 
     const systemPrompt = `Bạn là AI Email Triage & RAG Assistant chạy cục bộ (Ollama Local).
-Hãy phân tích email khách hàng và trả về DUY NHẤT một JSON hợp lệ với đúng các trường sau:
+Hãy phân tích email khách hàng và trả về DUY NHẤT một JSON hợp lệ. BẮT BUỘC viết tất cả nội dung mô tả và câu trả lời hoàn toàn bằng TIẾNG VIỆT (tuyệt đối KHÔNG viết tiếng Anh).
+Cấu trúc JSON:
 {
   "is_spam": boolean,
   "category": "Technical" | "Sales" | "Finance" | "General",
   "priority": "P1 - Critical" | "P2 - High" | "P3 - Medium" | "P4 - Low",
   "sentiment": "Khan cap" | "positive" | "neutral" | "negative",
-  "urgency_reason": "string ngắn gọn tiếng Việt",
-  "suggested_reply": "email phản hồi chuyên nghiệp bằng tiếng Việt, dựa trên tài liệu RAG nếu phù hợp"
+  "urgency_reason": "string ngắn gọn bằng tiếng Việt",
+  "suggested_reply": "Nội dung trả lời CHI TIẾT, RÕ RÀNG từng bước bằng TIẾNG VIỆT dựa trên tài liệu RAG liên quan (không viết lời chào hay chữ ký [Your Name])."
 }`;
 
     const userPrompt = `Người gửi: ${dto.sender_email || 'khachhang@enterprise.vn'}
@@ -521,7 +522,8 @@ ${ragSnippet || '(Không có tài liệu liên quan)'}`;
 
     // 3. Gọi Qwen2.5 Self-Hosted phân tích ngữ nghĩa, bóc tách thực thể và soạn dự thảo RAG
     const systemPrompt = `Bạn là Hệ thống AI Doanh nghiệp (Qwen2.5 Self-Hosted).
-Phân tích email và trả về DUY NHẤT một JSON hợp lệ với cấu trúc:
+Phân tích email và trả về DUY NHẤT một JSON hợp lệ. BẮT BUỘC viết hoàn toàn bằng TIẾNG VIỆT (tuyệt đối KHÔNG dùng tiếng Anh), chỉ dùng đúng Tài liệu RAG liên quan tới câu hỏi của khách hàng.
+Cấu trúc JSON:
 {
   "is_spam": boolean,
   "is_phishing": boolean,
