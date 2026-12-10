@@ -97,12 +97,17 @@ export class KnowledgeService implements OnModuleInit {
     ];
 
     for (const item of defaults) {
-      await this.db.query(
-        `INSERT INTO knowledge_base (title, topic, keywords, content, category, updated_at)
-         SELECT $1, $2, $3, $4, $5, CURRENT_TIMESTAMP
-         WHERE NOT EXISTS (SELECT 1 FROM knowledge_base WHERE title = $1)`,
-        [item.title, item.topic, item.keywords, item.content, item.category],
+      const existing = await this.db.query(
+        `SELECT id FROM knowledge_base WHERE title = $1 LIMIT 1`,
+        [item.title],
       );
+      if (existing.rows.length === 0) {
+        await this.db.query(
+          `INSERT INTO knowledge_base (title, topic, keywords, content, category, updated_at)
+           VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)`,
+          [item.title, item.topic, item.keywords, item.content, item.category],
+        );
+      }
     }
   }
 

@@ -249,17 +249,57 @@ export class AiService {
     }
   }
 
+  private escapeControlCharsInJsonStrings(input: string): string {
+    let out = '';
+    let inString = false;
+    let escaped = false;
+    for (let i = 0; i < input.length; i++) {
+      const ch = input[i];
+      if (escaped) {
+        out += ch;
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        out += ch;
+        if (inString) escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        out += ch;
+        continue;
+      }
+      if (inString) {
+        if (ch === '\n') {
+          out += '\\n';
+          continue;
+        }
+        if (ch === '\r') {
+          out += '\\r';
+          continue;
+        }
+        if (ch === '\t') {
+          out += '\\t';
+          continue;
+        }
+      }
+      out += ch;
+    }
+    return out;
+  }
+
   private parseAiJson(raw: string): Record<string, any> {
     const clean = String(raw || '').replace(/```json/gi, '').replace(/```/g, '').trim();
+    const start = clean.indexOf('{');
+    const end = clean.lastIndexOf('}');
+    const slice = start !== -1 && end > start ? clean.slice(start, end + 1) : clean;
+
     try {
-      return JSON.parse(clean);
+      return JSON.parse(slice);
     } catch {
-      const start = clean.indexOf('{');
-      const end = clean.lastIndexOf('}');
-      if (start !== -1 && end > start) {
-        return JSON.parse(clean.slice(start, end + 1));
-      }
-      throw new Error('Model response is not valid JSON');
+      const repaired = this.escapeControlCharsInJsonStrings(slice);
+      return JSON.parse(repaired);
     }
   }
 
