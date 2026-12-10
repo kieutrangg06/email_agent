@@ -485,10 +485,25 @@ ${ragSnippet || '(Không có tài liệu liên quan)'}`;
     }
   }
 
+  async sendSecuritySocAlert(
+    senderEmail: string,
+    subject: string,
+    reason: string,
+    providerLabel = 'Security Gateway',
+  ) {
+    return this.mailService.sendMail(
+      'tranngo170770@gmail.com',
+      `🚨 [SECURITY SOC] Cảnh báo Email Bị Cách Ly: ${senderEmail}`,
+      `<p>Cổng bảo mật (<b>${providerLabel}</b>) đã chặn và cô lập email từ <b>${senderEmail}</b>.</p><p><b>Tiêu đề:</b> ${subject}</p><p><b>Lý do:</b> ${reason}</p>`,
+      'Enterprise Security SOC',
+    );
+  }
+
   async checkAndQuarantineSecurityThreat(
     dto: SelfHostedInboundDto,
     providerLabel = 'Security Gateway',
     aiResult?: { is_spam?: boolean; is_phishing?: boolean },
+    options?: { skipEmail?: boolean; blockSender?: boolean },
   ): Promise<any | null> {
     const senderEmail = (dto.sender_email || 'trangltk.24it@vku.udn.vn').trim().toLowerCase();
     const subject = dto.subject || 'Không có tiêu đề';
@@ -538,16 +553,20 @@ ${ragSnippet || '(Không có tài liệu liên quan)'}`;
       })
       .catch(() => {});
 
-    await this.auditService.updateSenderStrike({ sender_email: senderEmail }).catch(() => {});
+    const protectedDemoSenders = new Set([
+      'trangltk.24it@vku.udn.vn',
+      'tranngo170770@gmail.com',
+      'kieutrangg06123@gmail.com',
+    ]);
+    if (options?.blockSender && !protectedDemoSenders.has(senderEmail)) {
+      await this.auditService.blockSenderReputation(senderEmail, reason).catch(() => {});
+    } else if (!protectedDemoSenders.has(senderEmail)) {
+      await this.auditService.updateSenderStrike({ sender_email: senderEmail }).catch(() => {});
+    }
 
-    await this.mailService
-      .sendMail(
-        'tranngo170770@gmail.com',
-        `🚨 [SECURITY SOC] Cảnh báo Email Bị Cách Ly: ${senderEmail}`,
-        `<p>Cổng bảo mật (<b>${providerLabel}</b>) đã chặn và cô lập email từ <b>${senderEmail}</b>.</p><p><b>Tiêu đề:</b> ${subject}</p><p><b>Lý do:</b> ${reason}</p>`,
-        'Enterprise Security SOC',
-      )
-      .catch(() => {});
+    if (!options?.skipEmail) {
+      await this.sendSecuritySocAlert(senderEmail, subject, reason, providerLabel).catch(() => {});
+    }
 
     await this.auditService
       .createLog({

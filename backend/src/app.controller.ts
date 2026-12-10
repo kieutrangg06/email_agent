@@ -148,7 +148,8 @@ export class AppController {
     const attachmentName = body.attachment_name || body.filename || '';
     const attachmentContent = body.attachment_content || '';
 
-    // 0. Security Gate pre-check: chặn & cô lập ngay tệp .exe / phishing / blacklist vào Kho Cách Ly
+    // 0. Security Gate pre-check: lưu Kho Cách Ly & đánh dấu reputation bị chặn trước khi chuyển tiếp sang n8n
+    // để Flow 01 trên n8n (PikaPods/Local) vừa ghi nhận Execution vừa đi đúng nhánh Quarantine (Node 7-8-9)
     const quarantined = await this.aiService.checkAndQuarantineSecurityThreat(
       {
         sender_name: senderName,
@@ -159,10 +160,9 @@ export class AppController {
         attachment_content: attachmentContent,
       },
       'Inbound Security Gate (n8n Pre-Filter)',
+      undefined,
+      { skipEmail: true, blockSender: true },
     );
-    if (quarantined) {
-      return quarantined;
-    }
 
     // Điều phối qua n8n Webhook Orchestrator (Tự động thích ứng Localhost port 5678 hoặc Cloud PikaPods)
     const n8nBaseUrl = process.env.N8N_BASE_URL || (process.env.DATABASE_URL?.includes('supabase') ? 'https://berserk-quail.pikapod.net' : 'http://localhost:5678');
@@ -185,6 +185,15 @@ export class AppController {
 
       const data: any = await n8nRes.json().catch(() => ({}));
       if (n8nRes.ok && !data?.errorMessage && !data?.message?.includes('Error in workflow')) {
+        if (quarantined) {
+          return {
+            ...quarantined,
+            orchestrator: n8nBaseUrl.includes('localhost') ? 'n8n Local (Port 5678)' : 'n8n Cloud (PikaPods)',
+            n8n_forwarded: true,
+            data,
+            timestamp: new Date().toISOString(),
+          };
+        }
         return {
           success: true,
           message: 'Email đã được chuyển giao thành công cho n8n Orchestrator',
@@ -196,6 +205,13 @@ export class AppController {
       n8nErrorReason = data?.errorMessage || data?.message || `n8n HTTP ${n8nRes.status}`;
     } catch (err: any) {
       n8nErrorReason = err?.message || 'n8n unreachable';
+    }
+
+    if (quarantined) {
+      await this.aiService
+        .sendSecuritySocAlert(senderEmail, subject, quarantined.reason, 'Inbound Security Gate')
+        .catch(() => {});
+      return quarantined;
     }
 
     // Tự động chuyển dự phòng sang Qwen2.5 Self-Hosted nếu Gemini/n8n đang quá tải (503) hoặc gặp sự cố
@@ -294,6 +310,7 @@ export class AppController {
   async resetDatabase() {
     await this.db.query(`
       TRUNCATE TABLE email_quarantine_vault RESTART IDENTITY CASCADE;
+      TRUNCATE TABLE email_senders_reputation RESTART IDENTITY CASCADE;
       TRUNCATE TABLE email_triage_logs RESTART IDENTITY CASCADE;
       TRUNCATE TABLE ticket_comments RESTART IDENTITY CASCADE;
       TRUNCATE TABLE email_drafts RESTART IDENTITY CASCADE;

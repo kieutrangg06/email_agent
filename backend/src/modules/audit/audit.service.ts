@@ -172,14 +172,45 @@ export class AuditService implements OnModuleInit {
 
   async saveQuarantine(dto: { sender_email: string; subject?: string; raw_payload?: any; quarantine_reason?: string }) {
     await this.ensureAuditTable();
+    const subject = dto.subject || 'Không có tiêu đề';
+    const existing = await this.db.query(
+      `SELECT * FROM email_quarantine_vault
+       WHERE LOWER(sender_email) = LOWER($1)
+         AND subject = $2
+         AND created_at > NOW() - INTERVAL '15 seconds'
+       ORDER BY created_at DESC LIMIT 1;`,
+      [dto.sender_email, subject],
+    );
+    if (existing.rows.length > 0) {
+      return existing.rows[0];
+    }
     const rawPayload = dto.raw_payload ? (typeof dto.raw_payload === 'string' ? dto.raw_payload : JSON.stringify(dto.raw_payload)) : '{}';
     const res = await this.db.query(
       `INSERT INTO email_quarantine_vault (sender_email, subject, raw_payload, quarantine_reason)
        VALUES ($1, $2, $3::jsonb, $4)
        RETURNING *;`,
-      [dto.sender_email, dto.subject || 'Không có tiêu đề', rawPayload, dto.quarantine_reason || 'Quarantined'],
+      [dto.sender_email, subject, rawPayload, dto.quarantine_reason || 'Quarantined'],
     );
     return res.rows[0];
+  }
+
+  async blockSenderReputation(senderEmail: string, notes = 'Blocked by Security Gate') {
+    await this.ensureAuditTable();
+    const email = (senderEmail || '').trim().toLowerCase();
+    if (!email) return { success: false };
+    await this.db.query(
+      `INSERT INTO email_senders_reputation (sender_email, email, reputation_score, failed_attempts, is_blocked, status, notes)
+       VALUES ($1, $1, 0, 1, TRUE, 'blocked', $2)
+       ON CONFLICT (sender_email) DO UPDATE
+         SET reputation_score = 0,
+             failed_attempts = email_senders_reputation.failed_attempts + 1,
+             is_blocked = TRUE,
+             status = 'blocked',
+             notes = $2,
+             updated_at = CURRENT_TIMESTAMP;`,
+      [email, notes],
+    );
+    return { success: true, email, reputation_score: 0, is_blocked: true };
   }
 
   async updateSenderStrike(dto: { sender_email: string }) {
