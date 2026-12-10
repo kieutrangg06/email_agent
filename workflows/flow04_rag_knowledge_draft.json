@@ -67,7 +67,7 @@
         }
       },
       "parameters": {
-        "modelName": "models/gemini-3.1-flash-lite"
+        "modelName": "models/gemini-2.5-flash"
       }
     },
     {
@@ -139,10 +139,7 @@
         300
       ],
       "parameters": {
-        "jsCode": "const base = $('5. Check Knowledge Relevance Code').first().json;\nconst aiResp = $input.first().json;\n\nlet aiData = {};\nlet rawText = '';\nif (aiResp && aiResp.output) {\n  rawText = String(aiResp.output);\n} else if (aiResp && aiResp.candidates && aiResp.candidates[0]?.content?.parts?.[0]?.text) {\n  rawText = aiResp.candidates[0].content.parts[0].text;\n}\n\nif (rawText) {\n  try {\n    const clean = rawText.replace(/\\`\\`\\`json/g, '').replace(/\\`\\`\\`/g, '').trim();\n    aiData = JSON.parse(clean);\n  } catch(e) {}\n}\n\nconst subject = aiData.proposed_subject || `[Phản Hồi - ${base.ticket_code}] Hướng dẫn xử lý sự cố kỹ thuật`;\nconst rawBody = aiData.proposed_body || `<p>Kính gửi Quý khách,</p><p>Đội ngũ Hỗ trợ Kỹ thuật Enterprise đã tiếp nhận và đối soát sự cố <strong>${base.ticket_code}</strong>. Chúng tôi đã tiến hành kiểm tra trên hệ thống và khắc phục hoàn tất.</p><p>Trân trọng,<br/>Đội ngũ Hỗ trợ Kỹ thuật Enterprise</p>`;\n\nlet htmlBody = rawBody;\nif (!htmlBody.includes('<p>') && !htmlBody.includes('<div>')) {\n  htmlBody = htmlBody.split('\\n\\n').map(p => `<p>${p.replace(/\\n/g, '<br/>')}</p>`).join('');\n}\n\nlet confidence = Number(aiData.confidence_score) || 95.5;
-if (confidence > 0 && confidence <= 1.0) {
-  confidence = Math.round(confidence * 1000) / 10;
-}\n\nreturn [{\n  json: {\n    ...base,\n    proposed_subject: subject,\n    proposed_body: htmlBody,\n    confidence_score: confidence,\n    reviewed: false,\n    status: 'PENDING_APPROVAL'\n  }\n}];"
+        "jsCode": "const base = $('5. Check Knowledge Relevance Code').first().json;\nconst aiResp = $input.first().json;\n\nlet aiData = {};\nlet rawText = '';\nif (aiResp && aiResp.output) {\n  rawText = String(aiResp.output);\n} else if (aiResp && aiResp.candidates && aiResp.candidates[0]?.content?.parts?.[0]?.text) {\n  rawText = aiResp.candidates[0].content.parts[0].text;\n}\n\nif (rawText) {\n  try {\n    const clean = rawText.replace(/\\`\\`\\`json/g, '').replace(/\\`\\`\\`/g, '').trim();\n    aiData = JSON.parse(clean);\n  } catch(e) {}\n}\n\nconst topDoc = Array.isArray(base.knowledge_context) ? base.knowledge_context[0] : null;\nconst subject = aiData.proposed_subject || `[Phản Hồi - ${base.ticket_code}] ${base.subject || 'Hỗ trợ yêu cầu của Quý khách'}`;\nconst fallbackMsg = (topDoc && topDoc.id !== 0 && topDoc.content)\n  ? `Cảm ơn bạn đã liên hệ về \"${base.subject}\".\\n\\nDựa trên hướng dẫn nội bộ (${topDoc.title}), xin gửi bạn thông tin chi tiết:\\n${topDoc.content}`\n  : `Chúng tôi đã tiếp nhận yêu cầu \"${base.subject}\" (Mã vé: ${base.ticket_code}) và đang xử lý chi tiết cho Quý khách trong thời gian cam kết SLA.`;\nconst rawBody = aiData.proposed_body || fallbackMsg;\n\nlet htmlBody = rawBody;\nif (!htmlBody.includes('<p>') && !htmlBody.includes('<div>')) {\n  htmlBody = htmlBody.split('\\n\\n').map(p => `<p>${p.replace(/\\n/g, '<br/>')}</p>`).join('');\n}\n\nlet confidence = Number(aiData.confidence_score) || (aiData.proposed_body ? 95.5 : 88.0);\nif (confidence > 0 && confidence <= 1.0) {\n  confidence = Math.round(confidence * 1000) / 10;\n}\n\nreturn [{\n  json: {\n    ...base,\n    proposed_subject: subject,\n    proposed_body: htmlBody,\n    confidence_score: confidence,\n    reviewed: false,\n    status: 'PENDING_APPROVAL'\n  }\n}];"
       }
     },
     {
@@ -168,7 +165,7 @@ if (confidence > 0 && confidence <= 1.0) {
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  ticket_code: $json.ticket_code,\n  recipient_email: $json.recipient_email,\n  subject: $json.proposed_subject,\n  proposed_subject: $json.proposed_subject,\n  proposed_body: $json.proposed_body,\n  html_content: $json.html_content,\n  confidence_score: $json.confidence_score,\n  status: \"PENDING_APPROVAL\"\n}) }}",
+        "jsonBody": "={{ JSON.stringify({\n  ticket_code: $json.ticket_code,\n  recipient_email: $json.customer_email || $json.recipient_email,\n  original_subject: $json.subject,\n  original_body: $json.issue_description,\n  subject: $json.proposed_subject,\n  proposed_subject: $json.proposed_subject,\n  proposed_body: $json.proposed_body,\n  html_content: $json.html_content,\n  confidence_score: $json.confidence_score,\n  status: \"PENDING_APPROVAL\"\n}) }}",
         "options": {}
       }
     },
@@ -283,7 +280,7 @@ if (confidence > 0 && confidence <= 1.0) {
         }
       },
       "parameters": {
-        "modelName": "models/gemini-3.1-flash-lite"
+        "modelName": "models/gemini-2.5-flash"
       }
     }
   ],

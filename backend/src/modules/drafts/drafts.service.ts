@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { DatabaseService } from '../../core/database/database.service';
 import { MailService } from '../../core/mail/mail.service';
+import { KnowledgeService } from '../knowledge/knowledge.service';
 import { Subject, Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 
@@ -31,7 +32,18 @@ export class DraftsService implements OnModuleInit {
   constructor(
     private readonly db: DatabaseService,
     private readonly mailService: MailService,
+    private readonly knowledgeService: KnowledgeService,
   ) {}
+
+  private stripOuterGreetingAndSignature(text: string): string {
+    return String(text || '')
+      .replace(/<\/?(?:p|div|br\s*\/?)>/gi, (m) => (m.toLowerCase().includes('br') || m.toLowerCase().startsWith('</p') ? '\n' : ''))
+      .replace(/<[^>]+>/g, '')
+      .replace(/^\s*(Kính gửi|Xin chào|Chào|Dear)[^\n]*,?\s*\n+/i, '')
+      .replace(/\n*\s*(Trân trọng|Thân ái|Best regards|Sincerely)[\s\S]*$/i, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
 
   async onModuleInit() {
     try {
@@ -172,7 +184,7 @@ export class DraftsService implements OnModuleInit {
     if (ticketCode || ticketId) {
       try {
         const ticketRes = await this.db.query(
-          `SELECT id, ticket_code, sender_email, customer_email, title, subject 
+          `SELECT id, ticket_code, sender_email, customer_email, title, subject, description, summary, category, priority 
            FROM tickets 
            WHERE ticket_code = $1 OR id = $2 
            LIMIT 1`,
@@ -215,8 +227,19 @@ export class DraftsService implements OnModuleInit {
     }
 
     const senderName = payload.sender_name || payload.from_name || recipientEmail.split('@')[0];
-    const incomingOriginalSubject = payload.original_subject || payload.subject || 'Yêu cầu hỗ trợ';
-    const incomingOriginalBody = payload.original_body || payload.body || payload.content || '';
+    const incomingOriginalSubject =
+      payload.original_subject ||
+      ticketData?.title ||
+      ticketData?.subject ||
+      payload.subject ||
+      'Yêu cầu hỗ trợ';
+    const incomingOriginalBody =
+      payload.original_body ||
+      ticketData?.description ||
+      ticketData?.summary ||
+      payload.body ||
+      payload.content ||
+      '';
 
     // 2.1. KIỂM TRA XEM TRONG THREAD NÀY ĐÃ CÓ BẢN NHÁP NÀO ĐANG CHỜ DUYỆT KHÔNG (BÀI TOÁN CỦA THẦY)
     let prevDraft: any = null;
@@ -241,6 +264,36 @@ export class DraftsService implements OnModuleInit {
     let inboundMessages: any[] = [];
     let proposedSubject = payload.proposed_subject || payload.subject;
     let proposedBody = payload.proposed_body || payload.body || payload.content || '';
+
+    // Bảo vệ chống template fallback sai ngữ cảnh (ví dụ n8n Flow 04 bị Gemini 503 trả câu mặc định "khắc phục hoàn tất" cho thư hỏi thủ tục/báo giá)
+    const isGenericMismatchedDraft =
+      !proposedBody.trim() ||
+      /đã tiếp nhận và đối soát sự cố[\s\S]*khắc phục hoàn tất/i.test(proposedBody) ||
+      (/Hướng dẫn xử lý sự cố kỹ thuật/i.test(proposedSubject || '') &&
+        !/(sập|504|500|lỗi|error|bug|server|database|mật khẩu|đăng nhập)/i.test(incomingOriginalSubject));
+
+    if (isGenericMismatchedDraft) {
+      try {
+        const docs = await this.knowledgeService.searchByVector(
+          null,
+          2,
+          `${incomingOriginalSubject} ${incomingOriginalBody}`,
+        );
+        const topDoc = docs[0];
+        if (ticketCode) {
+          proposedSubject = `[Phản Hồi - ${ticketCode}] ${incomingOriginalSubject}`;
+        }
+        if (topDoc?.content) {
+          proposedBody = `Cảm ơn bạn đã liên hệ về yêu cầu "${incomingOriginalSubject}"${ticketCode ? ` (Mã vé: ${ticketCode})` : ''}.\n\nDựa trên hướng dẫn nội bộ (${topDoc.title}), xin gửi bạn thông tin chi tiết:\n${topDoc.content}\n\nNếu cần hỗ trợ thêm, bạn vui lòng phản hồi trực tiếp qua email này.`;
+        } else {
+          proposedBody = `Chúng tôi đã tiếp nhận yêu cầu "${incomingOriginalSubject}"${ticketCode ? ` (Mã vé: ${ticketCode})` : ''} và chuyển đến bộ phận phụ trách để xử lý chi tiết cho bạn trong thời gian cam kết.`;
+        }
+      } catch (ragErr: any) {
+        this.logger.warn(`RAG enrichment on draft fallback failed: ${ragErr.message}`);
+      }
+    }
+
+    proposedBody = this.stripOuterGreetingAndSignature(proposedBody);
 
     if (prevDraft) {
       // ĐÃ CÓ BẢN NHÁP CŨ ĐANG CHỜ DUYỆT! -> THỰC HIỆN GỘP VÀ CHỐNG ĐÈ
