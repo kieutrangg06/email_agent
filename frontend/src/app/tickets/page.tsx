@@ -121,6 +121,18 @@ export default function TicketsPage() {
   const [custBody, setCustBody] = useState('Kính gửi ban kỹ thuật, hệ thống đăng ký học phần bị nghẽn mạng quá tải cơ sở dữ liệu, đề nghị nâng cấp máy chủ khẩn cấp.');
   const [custAttachmentName, setCustAttachmentName] = useState('');
   const [aiEngineMode, setAiEngineMode] = useState<'gemini_n8n' | 'qwen_self_hosted'>('gemini_n8n');
+  const [n8nHostLabel, setN8nHostLabel] = useState('PikaPods n8n');
+
+  useEffect(() => {
+    const h = window.location.hostname;
+    if (h.includes('azure.com') || h === '20.243.67.152') {
+      setN8nHostLabel('Azure VPS n8n (:8443)');
+    } else if (h === 'localhost' || h === '127.0.0.1') {
+      setN8nHostLabel('Local Docker n8n (:5678)');
+    } else {
+      setN8nHostLabel('PikaPods n8n');
+    }
+  }, []);
 
   // AI Local (Ollama) Modal state
   const [showLocalAiModal, setShowLocalAiModal] = useState(false);
@@ -406,7 +418,15 @@ export default function TicketsPage() {
           usedN8n = !data?.fallback_from_n8n && data?.action !== 'QUARANTINED';
         } catch (apiErr) {
           console.warn('Backend Inbound API unreachable, falling back directly to n8n webhook', apiErr);
-          const n8nWebhookUrl = process.env.NEXT_PUBLIC_N8N_WEBHOOK_URL || (API_BASE_URL.includes('localhost') ? 'http://localhost:5678/webhook/m1-flow1-ingest' : 'https://berserk-quail.pikapod.net/webhook/m1-flow1-ingest');
+          const isAzureHost = typeof window !== 'undefined' && (window.location.hostname.includes('azure.com') || window.location.hostname === '20.243.67.152');
+          const isLocalHost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+          const n8nWebhookUrl =
+            process.env.NEXT_PUBLIC_N8N_WEBHOOK_URL ||
+            (isAzureHost
+              ? 'https://kieutrang.japaneast.cloudapp.azure.com:8443/webhook/m1-flow1-ingest'
+              : isLocalHost
+              ? 'http://localhost:5678/webhook/m1-flow1-ingest'
+              : 'https://berserk-quail.pikapod.net/webhook/m1-flow1-ingest');
           const n8nRes = await fetch(n8nWebhookUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -448,7 +468,14 @@ export default function TicketsPage() {
             : data?.fallback_from_n8n
             ? `⚡ Gemini n8n đang nghẽn (503) ➜ Tự động chuyển sang [${data?.model || 'Qwen2.5'}]: [${cat} | ${pri}] (${qwenParts.join(', ') || 'Đã xử lý'})!`
             : usedN8n
-            ? `🚀 Đã xử lý qua n8n Cloud Orchestrator (PikaPods 24/24)! Đang thực thi 9 luồng DAG!`
+            ? `🚀 Đã xử lý qua ${
+                data?.orchestrator ||
+                (typeof window !== 'undefined' && (window.location.hostname.includes('azure.com') || window.location.hostname === '20.243.67.152')
+                  ? 'Azure VPS n8n (:8443)'
+                  : typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+                  ? 'n8n Local (Port 5678)'
+                  : 'n8n Cloud (PikaPods)')
+              }! Đang thực thi 9 luồng DAG!`
             : `🤖 AI Phân Loại: [${cat}] & Ưu Tiên: [${pri}] ➜ Đã phát email thật đến các hòm thư!`,
           'success'
         );
@@ -1453,7 +1480,9 @@ export default function TicketsPage() {
                     }`}
                   >
                     <div className="text-xs">✨ Gemini Cloud (n8n 9 Luồng)</div>
-                    <div className="text-[10px] font-normal opacity-80">Mặc định: PikaPods n8n + Gemini API</div>
+                    <div className="text-[10px] font-normal opacity-80">
+                      Mặc định: {n8nHostLabel} + Gemini API
+                    </div>
                   </button>
                   <button
                     type="button"
@@ -1645,7 +1674,7 @@ export default function TicketsPage() {
                   <span>
                     {localAiStatus.local_ollama_available
                       ? `Ollama Local Đang Hoạt Động (${localAiStatus.default_local_model})`
-                      : 'Đang chạy trên Cloud Host (Render + PikaPods sử dụng Gemini API)'}
+                      : `Đang chạy trên Cloud Host (${n8nHostLabel} sử dụng Gemini API)`}
                   </span>
                 </div>
                 <span className="font-mono text-[11px] opacity-80">

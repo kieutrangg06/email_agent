@@ -183,12 +183,18 @@ export class AppController {
         }),
       });
 
+      const orchestratorLabel = n8nBaseUrl.includes('localhost')
+        ? 'n8n Local (Port 5678)'
+        : n8nBaseUrl.includes('email_n8n_prod') || n8nBaseUrl.includes('azure.com')
+        ? 'Azure VPS n8n (:8443)'
+        : 'n8n Cloud (PikaPods)';
+
       const data: any = await n8nRes.json().catch(() => ({}));
       if (n8nRes.ok && !data?.errorMessage && !data?.message?.includes('Error in workflow')) {
         if (quarantined) {
           return {
             ...quarantined,
-            orchestrator: n8nBaseUrl.includes('localhost') ? 'n8n Local (Port 5678)' : 'n8n Cloud (PikaPods)',
+            orchestrator: orchestratorLabel,
             n8n_forwarded: true,
             data,
             timestamp: new Date().toISOString(),
@@ -197,7 +203,7 @@ export class AppController {
         return {
           success: true,
           message: 'Email đã được chuyển giao thành công cho n8n Orchestrator',
-          orchestrator: n8nBaseUrl.includes('localhost') ? 'n8n Local (Port 5678)' : 'n8n Cloud (PikaPods)',
+          orchestrator: orchestratorLabel,
           data,
           timestamp: new Date().toISOString(),
         };
