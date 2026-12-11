@@ -325,7 +325,7 @@ export class TicketsService {
              event_type as reason, payload, created_at, source
       FROM system_audit_logs 
       WHERE (event_type LIKE '%QUARANTINE%' OR event_type LIKE '%BLACKLIST%' OR event_type LIKE '%SPAM%')
-        AND event_type <> 'EMAIL_QUARANTINED_SECURITY_GATE'
+        AND event_type NOT IN ('EMAIL_QUARANTINED_SECURITY_GATE', 'SECURITY_QUARANTINE_BLOCKED')
         AND (payload->>'subject' NOT ILIKE '%hóa đơn%' OR payload->>'subject' IS NULL)
       ORDER BY created_at DESC 
       LIMIT 100;
