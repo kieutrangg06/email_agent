@@ -11,6 +11,8 @@ services:
       - "4000:4000"
     env_file:
       - .env
+    environment:
+      - PORT=4000
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
@@ -22,5 +24,7 @@ services:
       - "3000:3000"
     env_file:
       - .env
+    environment:
+      - PORT=3000
     depends_on:
       - backend
