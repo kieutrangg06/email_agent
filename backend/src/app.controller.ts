@@ -164,8 +164,8 @@ export class AppController {
       { skipEmail: true, blockSender: true },
     );
 
-    // Điều phối qua n8n Webhook Orchestrator (Tự động thích ứng Localhost port 5678 hoặc Cloud PikaPods)
-    const n8nBaseUrl = process.env.N8N_BASE_URL || (process.env.DATABASE_URL?.includes('supabase') ? 'https://berserk-quail.pikapod.net' : 'http://localhost:5678');
+    // Điều phối qua n8n Webhook Orchestrator (Tự động thích ứng Localhost port 5678 hoặc Azure VPS n8n.kieutrang.me)
+    const n8nBaseUrl = process.env.N8N_BASE_URL || (process.env.DATABASE_URL?.includes('supabase') ? 'https://n8n.kieutrang.me' : 'http://localhost:5678');
     const n8nWebhook = process.env.N8N_WEBHOOK_URL || `${n8nBaseUrl}/webhook/m1-flow1-ingest`;
     
     let n8nErrorReason = '';
@@ -185,9 +185,7 @@ export class AppController {
 
       const orchestratorLabel = n8nBaseUrl.includes('localhost')
         ? 'n8n Local (Port 5678)'
-        : n8nBaseUrl.includes('email_n8n_prod') || n8nBaseUrl.includes('azure.com') || n8nBaseUrl.includes('kieutrang.me')
-        ? 'Azure VPS n8n (n8n.kieutrang.me)'
-        : 'n8n Cloud (PikaPods)';
+        : 'Azure VPS n8n (n8n.kieutrang.me)';
 
       const data: any = await n8nRes.json().catch(() => ({}));
       if (n8nRes.ok && !data?.errorMessage && !data?.message?.includes('Error in workflow')) {
@@ -259,7 +257,7 @@ export class AppController {
     }
 
     // 1. Kích hoạt Luồng 6 trên n8n Orchestrator (ghi nhận Execution, lưu daily_summaries & tự gửi mail qua SMTP)
-    const n8nBaseUrl = process.env.N8N_BASE_URL || (process.env.DATABASE_URL?.includes('supabase') ? 'https://berserk-quail.pikapod.net' : 'http://localhost:5678');
+    const n8nBaseUrl = process.env.N8N_BASE_URL || (process.env.DATABASE_URL?.includes('supabase') ? 'https://n8n.kieutrang.me' : 'http://localhost:5678');
     let n8nOk = false;
     try {
       const n8nRes = await fetch(`${n8nBaseUrl}/webhook/m2-flow6-digest-trigger`, {
@@ -317,7 +315,7 @@ export class AppController {
       return this.aiService.generateLocalSalesFollowup(body);
     }
 
-    const n8nBaseUrl = process.env.N8N_BASE_URL || (process.env.DATABASE_URL?.includes('supabase') ? 'https://berserk-quail.pikapod.net' : 'http://localhost:5678');
+    const n8nBaseUrl = process.env.N8N_BASE_URL || (process.env.DATABASE_URL?.includes('supabase') ? 'https://n8n.kieutrang.me' : 'http://localhost:5678');
     const targetEmail = body.email || 'trangltk.24it@vku.udn.vn';
 
     // 1. Kích hoạt Luồng 8 trên n8n Orchestrator (cập nhật followup_count, stage & Audit Log)

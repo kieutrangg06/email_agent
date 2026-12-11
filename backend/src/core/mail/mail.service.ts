@@ -173,8 +173,8 @@ export class MailService {
 
                     <!-- Button link to dashboard -->
                     <div style="text-align: center; margin: 30px 0 10px 0;">
-                      <a href="https://email-automation-vku.onrender.com/tickets" style="background: linear-gradient(135deg, #e11d48 0%, #be123c 100%); color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 12px; font-size: 13px; font-weight: bold; display: inline-block; box-shadow: 0 4px 12px rgba(225, 29, 72, 0.25);">
-                        Mở Vé Trên Hệ Thống Cloud &rarr;
+                      <a href="https://kieutrang.me/tickets" style="background: linear-gradient(135deg, #e11d48 0%, #be123c 100%); color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 12px; font-size: 13px; font-weight: bold; display: inline-block; box-shadow: 0 4px 12px rgba(225, 29, 72, 0.25);">
+                        Mở Vé Trên Hệ Thống &rarr;
                       </a>
                     </div>
                   </td>

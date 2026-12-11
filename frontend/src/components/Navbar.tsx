@@ -230,7 +230,7 @@ export function Navbar() {
               <Cpu className="w-3.5 h-3.5" />
               <span>
                 {aiStatus.local_ollama_available
-                  ? `${aiStatus.local_endpoint?.includes('hf.space') ? 'AI Ollama (HF)' : 'AI Local'}: ${aiStatus.default_local_model}`
+                  ? `AI Local: ${aiStatus.default_local_model}`
                   : 'AI: Gemini Cloud'}
               </span>
             </div>

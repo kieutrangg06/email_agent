@@ -663,7 +663,7 @@ export class DraftsService implements OnModuleInit {
       const n8nBaseUrl =
         process.env.N8N_BASE_URL ||
         (process.env.DATABASE_URL?.includes('supabase')
-          ? 'https://berserk-quail.pikapod.net'
+          ? 'https://n8n.kieutrang.me'
           : 'http://localhost:5678');
       const n8nApprovalUrl = `${n8nBaseUrl}/webhook/m2-flow5-approval`;
       let n8nDispatched = false;

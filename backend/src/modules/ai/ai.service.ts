@@ -57,15 +57,13 @@ export class AiService {
 
   private async probeOllama(): Promise<{
     available: boolean;
-    mode: 'ollama' | 'gradio';
     endpoint: string | null;
     models: string[];
   }> {
     const hasCustomUrl = Boolean(process.env.OLLAMA_BASE_URL);
-    const probeTimeoutMs = hasCustomUrl ? 6000 : 1500;
+    const probeTimeoutMs = hasCustomUrl ? 4000 : 1500;
 
     for (const endpoint of this.getCandidateEndpoints()) {
-      // 1. Thử chuẩn Ollama (/api/tags)
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), probeTimeoutMs);
       try {
@@ -77,38 +75,15 @@ export class AiService {
           const models = Array.isArray(data?.models)
             ? data.models.map((m: any) => m.name).filter(Boolean)
             : [];
-          return { available: true, mode: 'ollama', endpoint, models };
+          return { available: true, endpoint, models };
         }
       } catch {
-        // Ignore and try Gradio Space probe if custom URL
+        // Endpoint unreachable
       } finally {
         clearTimeout(timeout);
       }
-
-      // 2. Nếu là Hugging Face Gradio Space, thử /gradio_api/info
-      if (hasCustomUrl || endpoint.includes('hf.space')) {
-        const gController = new AbortController();
-        const gTimeout = setTimeout(() => gController.abort(), probeTimeoutMs);
-        try {
-          const gRes = await fetch(`${endpoint}/gradio_api/info`, {
-            signal: gController.signal,
-          });
-          if (gRes.ok) {
-            return {
-              available: true,
-              mode: 'gradio',
-              endpoint,
-              models: [process.env.HF_MODEL_ID || 'Qwen/Qwen2.5-1.5B-Instruct'],
-            };
-          }
-        } catch {
-          // Gradio Space unreachable or sleeping
-        } finally {
-          clearTimeout(gTimeout);
-        }
-      }
     }
-    return { available: false, mode: 'ollama', endpoint: null, models: [] };
+    return { available: false, endpoint: null, models: [] };
   }
 
   async getStatus() {
@@ -122,93 +97,18 @@ export class AiService {
       local_endpoint: probe.endpoint,
       default_local_model: activeModel,
       available_local_models: probe.models,
-      cloud_fallback: 'Google Gemini API (n8n Cloud)',
-      environment: isCloud ? 'cloud' : 'local',
+      cloud_fallback: 'Google Gemini API (n8n)',
+      environment: isCloud ? 'azure-vps' : 'local',
       timestamp: new Date().toISOString(),
     };
   }
 
-  private async callGradioChat(
-    endpoint: string,
-    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
-    jsonMode = false,
-  ): Promise<{ content: string; duration_ms: number }> {
-    const started = Date.now();
-    const systemMsg = messages.find((m) => m.role === 'system')?.content || '';
-    const userMsg = messages.find((m) => m.role === 'user')?.content || '';
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 120000);
-
-    try {
-      const hfToken = process.env.HF_TOKEN?.trim();
-      const authHeaders: Record<string, string> = hfToken
-        ? { Authorization: `Bearer ${hfToken}` }
-        : {};
-
-      const initRes = await fetch(`${endpoint}/gradio_api/call/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
-        signal: controller.signal,
-        body: JSON.stringify({
-          data: [systemMsg, userMsg, 0.2, jsonMode],
-        }),
-      });
-
-      if (!initRes.ok) {
-        const errText = await initRes.text().catch(() => '');
-        throw new Error(`Gradio Queue HTTP ${initRes.status}: ${errText}`);
-      }
-
-      const initData: any = await initRes.json();
-      const eventId = initData?.event_id;
-      if (!eventId) {
-        throw new Error('Gradio không trả về event_id');
-      }
-
-      const streamRes = await fetch(`${endpoint}/gradio_api/call/chat/${eventId}`, {
-        headers: authHeaders,
-        signal: controller.signal,
-      });
-      if (!streamRes.ok) {
-        throw new Error(`Gradio Stream HTTP ${streamRes.status}`);
-      }
-
-      const sseText = await streamRes.text();
-      let currentEvent = '';
-      for (const rawLine of sseText.split('\n')) {
-        const line = rawLine.trim();
-        if (line.startsWith('event:')) {
-          currentEvent = line.slice(6).trim();
-        } else if (line.startsWith('data:')) {
-          const payload = line.slice(5).trim();
-          if (currentEvent === 'complete') {
-            const parsed = JSON.parse(payload);
-            const content = Array.isArray(parsed) ? String(parsed[0] ?? '') : String(parsed ?? '');
-            return { content, duration_ms: Date.now() - started };
-          }
-          if (currentEvent === 'error') {
-            throw new Error(`Gradio ZeroGPU error: ${payload}`);
-          }
-        }
-      }
-
-      throw new Error('Không nhận được sự kiện complete từ Gradio Space');
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
   private async callLlmChat(
-    mode: 'ollama' | 'gradio',
     endpoint: string,
     model: string,
     messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
     jsonMode = false,
   ): Promise<{ content: string; duration_ms: number }> {
-    if (mode === 'gradio') {
-      return this.callGradioChat(endpoint, messages, jsonMode);
-    }
     return this.callOllamaChat(endpoint, model, messages, jsonMode);
   }
 
@@ -408,7 +308,6 @@ ${ragSnippet || '(Không có tài liệu liên quan)'}`;
 
     try {
       const result = await this.callLlmChat(
-        probe.mode,
         probe.endpoint,
         model,
         [
@@ -451,7 +350,7 @@ ${ragSnippet || '(Không có tài liệu liên quan)'}`;
         provider: 'gemini-cloud',
         local_ollama_available: false,
         message:
-          'AI Local (Ollama) chưa chạy trên môi trường này. Trên Cloud Render, các luồng AI xử lý bằng Google Gemini API.',
+          'AI Local (Ollama) chưa sẵn sàng trên môi trường này. Các luồng mặc định vẫn xử lý bằng Google Gemini API qua n8n.',
       };
     }
 
@@ -462,7 +361,7 @@ ${ragSnippet || '(Không có tài liệu liên quan)'}`;
       .join('\n');
 
     try {
-      const result = await this.callLlmChat(probe.mode, probe.endpoint, model, [
+      const result = await this.callLlmChat(probe.endpoint, model, [
         {
           role: 'system',
           content:
@@ -593,7 +492,7 @@ ${ragSnippet || '(Không có tài liệu liên quan)'}`;
   }
 
   // =========================================================================
-  // 🚀 XỬ LÝ TOÀN BỘ LUỒNG DOANH NGHIỆP BẰNG AI SELF-HOSTED (QWEN2.5 HF / OLLAMA)
+  // 🚀 XỬ LÝ TOÀN BỘ LUỒNG DOANH NGHIỆP BẰNG AI SELF-HOSTED (OLLAMA VPS / LOCAL)
   // Tạo Triage Log, Ticket, RAG Draft (/approval), CRM Deal, Hóa Đơn & Gửi Email thật
   // =========================================================================
   async processInboundWithSelfHostedAi(dto: SelfHostedInboundDto) {
@@ -604,7 +503,7 @@ ${ragSnippet || '(Không có tài liệu liên quan)'}`;
         provider: 'gemini-cloud',
         local_ollama_available: false,
         message:
-          'Self-Hosted AI (Hugging Face Space / Ollama) hiện chưa sẵn sàng. Hãy bật Ollama hoặc kiểm tra biến OLLAMA_BASE_URL.',
+          'Self-Hosted AI (Ollama VPS / Local) hiện chưa sẵn sàng. Hãy bật Ollama hoặc kiểm tra biến OLLAMA_BASE_URL.',
       };
     }
 
@@ -624,7 +523,7 @@ ${ragSnippet || '(Không có tài liệu liên quan)'}`;
         : probe.models[0] || this.defaultModel);
 
     // 1. Kiểm tra an ninh pre-check trước (tệp .exe, phishing domain, blacklist)
-    const preQuarantine = await this.checkAndQuarantineSecurityThreat(dto, probe.mode === 'gradio' ? 'hf-zerogpu-qwen2.5' : 'ollama-local');
+    const preQuarantine = await this.checkAndQuarantineSecurityThreat(dto, 'ollama-local');
     if (preQuarantine) {
       return { ...preQuarantine, model, duration_ms: 0 };
     }
@@ -678,7 +577,6 @@ ${ragSnippet || '(Không có tài liệu)'}`;
     let durationMs = 0;
     try {
       const llmRes = await this.callLlmChat(
-        probe.mode,
         probe.endpoint,
         model,
         [
@@ -696,7 +594,7 @@ ${ragSnippet || '(Không có tài liệu)'}`;
     // 4. Rẽ nhánh An Ninh hậu AI: Cách ly nếu Qwen2.5 phát hiện Spam / Phishing
     const postQuarantine = await this.checkAndQuarantineSecurityThreat(
       dto,
-      probe.mode === 'gradio' ? 'hf-zerogpu-qwen2.5' : 'ollama-local',
+      'ollama-local',
       ai,
     );
     if (postQuarantine) {
@@ -947,7 +845,7 @@ ${ragSnippet || '(Không có tài liệu)'}`;
     return {
       success: true,
       action: 'PROCESSED',
-      provider: probe.mode === 'gradio' ? 'hf-zerogpu-qwen2.5' : 'ollama-local',
+      provider: 'ollama-local',
       model,
       duration_ms: durationMs,
       category_detected: category,
@@ -1002,7 +900,7 @@ ${ragSnippet || '(Không có tài liệu)'}`;
 
     if (probe.available && probe.endpoint) {
       try {
-        const llm = await this.callLlmChat(probe.mode, probe.endpoint, model, [
+        const llm = await this.callLlmChat(probe.endpoint, model, [
           {
             role: 'system',
             content:
@@ -1052,14 +950,14 @@ ${ragSnippet || '(Không có tài liệu)'}`;
         event_type: 'SELF_HOSTED_AI_DIGEST',
         workflow_id: 'self_hosted_ai_flow6',
         description: `[${model}] Tạo & gửi Báo cáo Điều hành 24H tới ${targetEmail} (${((Date.now() - started) / 1000).toFixed(2)}s)`,
-        payload_snapshot: { reportDate, totalEmails, p1Count, pipelineTotal, model, provider: probe.mode },
+        payload_snapshot: { reportDate, totalEmails, p1Count, pipelineTotal, model, provider: 'ollama-local' },
       })
       .catch(() => {});
 
     return {
       success: true,
       engine: 'qwen_self_hosted',
-      provider: probe.available ? (probe.mode === 'gradio' ? 'hf-zerogpu-qwen2.5' : 'ollama-local') : 'deterministic-fallback',
+      provider: probe.available ? 'ollama-local' : 'deterministic-fallback',
       model,
       duration_ms: Date.now() - started,
       service: 'Báo Cáo Điều Hành 24H (AI Local)',
@@ -1117,7 +1015,7 @@ ${ragSnippet || '(Không có tài liệu)'}`;
 
     if (probe.available && probe.endpoint) {
       try {
-        const llm = await this.callLlmChat(probe.mode, probe.endpoint, model, [
+        const llm = await this.callLlmChat(probe.endpoint, model, [
           {
             role: 'system',
             content:
@@ -1151,7 +1049,7 @@ ${ragSnippet || '(Không có tài liệu)'}`;
           ${followupBody.replace(/</g, '&lt;').replace(/>/g, '&gt;')}
         </div>
         <div style="background: #f8fafc; padding: 14px 24px; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0;">
-          Hệ thống CRM AI Automation VKU &bull; Engine: ${probe.mode === 'gradio' ? 'HF ZeroGPU Qwen2.5' : 'Ollama Local Qwen2.5'}
+          Hệ thống CRM AI Automation VKU &bull; Engine: Ollama Self-Hosted Qwen2.5
         </div>
       </div>
     `;
@@ -1164,14 +1062,14 @@ ${ragSnippet || '(Không có tài liệu)'}`;
         event_type: 'SELF_HOSTED_AI_FOLLOWUP',
         workflow_id: 'self_hosted_ai_flow8',
         description: `[${model}] Chăm sóc báo giá tới ${recipient} cho deal "${dealName}" (${((Date.now() - started) / 1000).toFixed(2)}s)`,
-        payload_snapshot: { deal_id: deal.id || null, recipient, dealName, model, provider: probe.mode },
+        payload_snapshot: { deal_id: deal.id || null, recipient, dealName, model, provider: 'ollama-local' },
       })
       .catch(() => {});
 
     return {
       success: true,
       engine: 'qwen_self_hosted',
-      provider: probe.available ? (probe.mode === 'gradio' ? 'hf-zerogpu-qwen2.5' : 'ollama-local') : 'deterministic-fallback',
+      provider: probe.available ? 'ollama-local' : 'deterministic-fallback',
       model,
       duration_ms: Date.now() - started,
       service: 'Tự Động Chăm Sóc & Theo Dõi Báo Giá (AI Local)',

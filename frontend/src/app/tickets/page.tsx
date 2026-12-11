@@ -121,18 +121,14 @@ export default function TicketsPage() {
   const [custBody, setCustBody] = useState('Kính gửi ban kỹ thuật, hệ thống đăng ký học phần bị nghẽn mạng quá tải cơ sở dữ liệu, đề nghị nâng cấp máy chủ khẩn cấp.');
   const [custAttachmentName, setCustAttachmentName] = useState('');
   const [aiEngineMode, setAiEngineMode] = useState<'gemini_n8n' | 'qwen_self_hosted'>('gemini_n8n');
-  const [n8nHostLabel, setN8nHostLabel] = useState('PikaPods n8n');
+  const [n8nHostLabel, setN8nHostLabel] = useState('Azure VPS n8n (n8n.kieutrang.me)');
 
   useEffect(() => {
     const h = window.location.hostname;
-    if (h.includes('kieutrang.me')) {
-      setN8nHostLabel('Azure VPS n8n (n8n.kieutrang.me)');
-    } else if (h.includes('azure.com') || h === '20.243.67.152') {
-      setN8nHostLabel('Azure VPS n8n (:8443)');
-    } else if (h === 'localhost' || h === '127.0.0.1') {
+    if (h === 'localhost' || h === '127.0.0.1') {
       setN8nHostLabel('Local Docker n8n (:5678)');
     } else {
-      setN8nHostLabel('PikaPods n8n');
+      setN8nHostLabel('Azure VPS n8n (n8n.kieutrang.me)');
     }
   }, []);
 
@@ -388,13 +384,13 @@ export default function TicketsPage() {
         if (!res.ok || data?.success === false) {
           showToast(
             'Qwen2.5 Self-Hosted chưa sẵn sàng',
-            data?.message || 'Không kết nối được Hugging Face ZeroGPU / Ollama. Hãy thử lại hoặc chọn Gemini Cloud.',
+            data?.message || 'Không kết nối được Ollama trên VPS/Local. Hãy thử lại hoặc chọn Gemini Cloud.',
             'error',
           );
           return;
         }
       } else {
-        // Gửi qua Backend Inbound API để đi qua Security Gate (chặn .exe/phishing) ➜ chuyển tiếp n8n PikaPods/Local (có Auto-Failover sang Qwen2.5 nếu Gemini 503)
+        // Gửi qua Backend Inbound API để đi qua Security Gate (chặn .exe/phishing) ➜ chuyển tiếp n8n Azure VPS/Local (có Auto-Failover sang Qwen2.5 nếu Gemini 503)
         try {
           const res = await fetch(`${API_BASE_URL}/api/v1/inbound/process-email`, {
             method: 'POST',
@@ -420,18 +416,12 @@ export default function TicketsPage() {
           usedN8n = !data?.fallback_from_n8n && data?.action !== 'QUARANTINED';
         } catch (apiErr) {
           console.warn('Backend Inbound API unreachable, falling back directly to n8n webhook', apiErr);
-          const isCustomDomain = typeof window !== 'undefined' && window.location.hostname.includes('kieutrang.me');
-          const isAzureHost = typeof window !== 'undefined' && (window.location.hostname.includes('azure.com') || window.location.hostname === '20.243.67.152');
           const isLocalHost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
           const n8nWebhookUrl =
             process.env.NEXT_PUBLIC_N8N_WEBHOOK_URL ||
-            (isCustomDomain
-              ? 'https://n8n.kieutrang.me/webhook/m1-flow1-ingest'
-              : isAzureHost
-              ? 'https://kieutrang.japaneast.cloudapp.azure.com:8443/webhook/m1-flow1-ingest'
-              : isLocalHost
+            (isLocalHost
               ? 'http://localhost:5678/webhook/m1-flow1-ingest'
-              : 'https://berserk-quail.pikapod.net/webhook/m1-flow1-ingest');
+              : 'https://n8n.kieutrang.me/webhook/m1-flow1-ingest');
           const n8nRes = await fetch(n8nWebhookUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1491,7 +1481,7 @@ export default function TicketsPage() {
                         : 'bg-white/70 border-slate-200 text-slate-600 hover:border-indigo-200'
                     }`}
                   >
-                    <div className="text-xs">🧠 Qwen2.5 Self-Hosted (HF ZeroGPU / Ollama)</div>
+                    <div className="text-xs">🧠 Qwen2.5 Self-Hosted (Ollama VPS / Local)</div>
                     <div className="text-[10px] font-normal opacity-80">Chạy toàn luồng bằng AI nguồn mở tự host</div>
                   </button>
                 </div>

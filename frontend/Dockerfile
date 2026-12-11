@@ -15,8 +15,8 @@ RUN npm install
 COPY . .
 RUN mkdir -p public
 
-# Pass API URL at build time (fallback to Render API for Cloud Docker Hub image)
-ARG NEXT_PUBLIC_API_URL=https://email-automation-api-a377.onrender.com
+# Pass API URL at build time (Azure VPS Production Nginx Reverse Proxy)
+ARG NEXT_PUBLIC_API_URL=https://kieutrang.me
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 
 # Build Next.js for production
