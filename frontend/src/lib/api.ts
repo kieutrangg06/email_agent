@@ -10,11 +10,12 @@ const resolveApiBaseUrl = (): string => {
         'https://email-automation-api-a377.onrender.com'
       );
     }
-    const baked = process.env.NEXT_PUBLIC_API_URL;
-    if (baked && !baked.includes('localhost') && !baked.includes('127.0.0.1')) {
-      return baked;
+    // Trên VPS / Custom Domain: nếu chạy qua cổng 3000 trực tiếp thì gọi sang :4000,
+    // còn chạy qua Nginx Reverse Proxy (cổng 80/443) thì dùng same-origin '' (/api/v1/...)
+    if (window.location.port === '3000') {
+      return `${window.location.protocol}//${host}:4000`;
     }
-    return `${window.location.protocol}//${host}:4000`;
+    return '';
   }
 
   return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';

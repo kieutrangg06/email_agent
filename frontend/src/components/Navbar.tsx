@@ -307,8 +307,9 @@ export function Navbar() {
             <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
             <span>
               <strong>Cảnh báo Cơ sở dữ liệu:</strong> Backend không thể truy vấn PostgreSQL
-              {API_BASE_URL.includes('onrender.com')
-                ? ' (Supabase Free Tier có thể đã tự tạm dừng sau 7 ngày không sử dụng — hãy vào Supabase Dashboard bấm Resume/Restore project).'
+              {typeof window !== 'undefined' &&
+              !['localhost', '127.0.0.1'].includes(window.location.hostname)
+                ? ' (Kiểm tra kết nối Supabase Pooler / DATABASE_URL hoặc xem Supabase Free Tier có tự tạm dừng sau 7 ngày không).'
                 : ' (Hãy kiểm tra container PostgreSQL local đã chạy chưa qua ./run_all.sh).'}
             </span>
           </div>

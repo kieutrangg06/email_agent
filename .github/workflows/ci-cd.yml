@@ -113,3 +113,27 @@ jobs:
           else
             echo "ℹ️ RENDER_FRONTEND_DEPLOY_HOOK chưa được thêm vào GitHub Secrets (bỏ qua bước trigger)."
           fi
+
+  deploy-vps:
+    name: Auto-Deploy to Azure VPS (SSH + Docker Hub)
+    needs: [build-and-push-backend, build-and-push-frontend]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy latest Docker Hub images to Azure VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          if [ -z "$VPS_HOST" ] || [ -z "$VPS_SSH_KEY" ]; then
+            echo "ℹ️ VPS_HOST hoặc VPS_SSH_KEY chưa được cấu hình trong GitHub Secrets (bỏ qua bước deploy VPS)."
+            exit 0
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > ~/.ssh/vps_key
+          chmod 600 ~/.ssh/vps_key
+          TARGET_USER="${VPS_USER:-azureuser}"
+          ssh -i ~/.ssh/vps_key -o StrictHostKeyChecking=no -o ConnectTimeout=20 "${TARGET_USER}@${VPS_HOST}" \
+            "cd /home/${TARGET_USER}/email-automation && ./pull_and_run_prod.sh ${DOCKERHUB_USERNAME:-kieutrangg06}"
