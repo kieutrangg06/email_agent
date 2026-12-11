@@ -415,10 +415,10 @@ export class AppController {
       ('ransom@dark-crypto.ru', 'Thông báo khóa dữ liệu máy chủ doanh nghiệp', 'Mã độc tống tiền tệp đính kèm macro độc hại invoice_encrypted.docm', '{"threat": "RANSOMWARE", "severity": 99.0}'::jsonb, NOW() - INTERVAL '1 days');
     `);
 
-    // 4. Kỹ thuật viên (support_agents)
+    // 4. Kỹ thuật viên (support_agents) - Khớp chính xác số vé OPEN/IN_PROGRESS được seed
     await this.db.query(`
       INSERT INTO support_agents (name, full_name, email, category, status, is_active, active_tickets_count) VALUES
-      ('Nguyễn Văn An', 'Nguyễn Văn An', 'tranngo170770@gmail.com', 'Technical', 'AVAILABLE', true, 2),
+      ('Nguyễn Văn An', 'Nguyễn Văn An', 'tranngo170770@gmail.com', 'Technical', 'AVAILABLE', true, 1),
       ('Trần Hoàng Bách', 'Trần Hoàng Bách', 'tranngo170770@gmail.com', 'Technical', 'AVAILABLE', true, 1),
       ('Lê Thị Mai', 'Lê Thị Mai', 'tranngo170770@gmail.com', 'Sales', 'AVAILABLE', true, 1),
       ('Phạm Đức Trọng', 'Phạm Đức Trọng', 'tranngo170770@gmail.com', 'Finance', 'AVAILABLE', true, 0),
@@ -457,28 +457,30 @@ export class AppController {
       ('Lê Thị Kiều Trang', 'trangltk.24it@vku.udn.vn', '[HỖ TRỢ THỦ TỤC] Mẫu phiếu đăng ký sử dụng phòng hội thảo Tòa A', 'Kính gửi phòng CSKH, vui lòng cung cấp mẫu đơn đăng ký hội trường ngày 5/11.', 'General', 'P4 - Low', 'Trung lap', 'Thủ tục hành chính nội bộ', NOW() - INTERVAL '2 days' + INTERVAL '48 hours', 'PROCESSED', NOW() - INTERVAL '2 days'),
       ('Công ty CP Phần Mềm VKU', 'trangltk.24it@vku.udn.vn', '[GỬI HÓA ĐƠN VAT] Thanh toán dịch vụ Cloud Server tháng 10 HD-2026-002', 'Tiền hàng 25.000.000 đ, thuế VAT 2.500.000 đ, tổng thanh toán là 27.500.000 đ.', 'Finance', 'P3 - Medium', 'Tieu cuc', 'Đối soát hóa đơn định kỳ', NOW() - INTERVAL '2 days' + INTERVAL '12 hours', 'PROCESSED', NOW() - INTERVAL '2 days'),
 
-      -- Ngày hôm nay (2026-10-30)
-      ('Lê Thị Kiều Trang', 'trangltk.24it@vku.udn.vn', '[SỰ CỐ KHẨN CẤP] Cổng đăng ký học phần DACS4 VKU bị lỗi 504', 'Kính gửi ban kỹ thuật, toàn bộ sinh viên không thể truy cập đăng ký môn học, máy chủ báo lỗi 504.', 'Technical', 'P1 - Critical', 'Khan cap', 'Sự cố sập cổng hệ thống đe dọa dịch vụ toàn diện', NOW() + INTERVAL '1 hour', 'PROCESSED', NOW() - INTERVAL '1 hour'),
-      ('Trần Văn Giám Đốc', 'director@vietcorp.vn', '[HỎI GIÁ & DEMO] Yêu cầu tư vấn triển khai gói Email AI Automation', 'Kính gửi phòng kinh doanh, tôi là Trần Văn Giám Đốc từ Tập đoàn Công nghệ ABC. Cần báo giá gấp 100 license.', 'Sales', 'P2 - High', 'Tich cuc', 'Lead VIP 95 điểm, ngân sách 250 triệu', NOW() + INTERVAL '4 hours', 'PROCESSED', NOW() - INTERVAL '30 minutes'),
-      ('Công ty CP Phần Mềm VKU', 'trangltk.24it@vku.udn.vn', '[GỬI HÓA ĐƠN VAT] Quyết toán chi phí phần mềm HD-2026-001', 'Tiền hàng 10.000.000 đ, thuế VAT 1.000.000 đ, tổng thanh toán là 11.000.000 đ.', 'Finance', 'P3 - Medium', 'Tieu cuc', 'Hóa đơn khớp 100% (VALIDATED)', NOW() + INTERVAL '12 hours', 'PROCESSED', NOW() - INTERVAL '20 minutes'),
-      ('Nguyễn Thị Thảo', 'trangltk.24it@vku.udn.vn', '[HỎI THỦ TỤC] Hướng dẫn làm lại thẻ từ và đăng ký gửi xe máy', 'Kính gửi phòng Hành chính, tôi là nhân viên mới cần hướng dẫn làm lại thẻ từ ra vào tòa nhà.', 'General', 'P4 - Low', 'Trung lap', 'Thủ tục hành chính thông thường (SLA 48h)', NOW() + INTERVAL '48 hours', 'PROCESSED', NOW() - INTERVAL '10 minutes');
+      -- Ngày hôm nay
+      ('Lê Thị Kiều Trang', 'trangltk.24it@vku.udn.vn', '[SỰ CỐ KHẨN CẤP] Cổng đăng ký học phần DACS4 VKU bị lỗi 504', 'Kính gửi ban kỹ thuật, toàn bộ sinh viên không thể truy cập đăng ký môn học, máy chủ báo lỗi 504.', 'Technical', 'P1 - Critical', 'Khẩn cấp', 'Sự cố sập cổng hệ thống đe dọa dịch vụ toàn diện', NOW() + INTERVAL '1 hour', 'PROCESSED', NOW() - INTERVAL '1 hour'),
+      ('Trần Văn Giám Đốc', 'director@vietcorp.vn', '[HỎI GIÁ & DEMO] Yêu cầu tư vấn triển khai gói Email AI Automation', 'Kính gửi phòng kinh doanh, tôi là Trần Văn Giám Đốc từ Tập đoàn Công nghệ ABC. Cần báo giá gấp 100 license.', 'Sales', 'P2 - High', 'Tích cực', 'Lead VIP 95 điểm, ngân sách 250 triệu', NOW() + INTERVAL '4 hours', 'PROCESSED', NOW() - INTERVAL '30 minutes'),
+      ('Công ty CP Phần Mềm VKU', 'trangltk.24it@vku.udn.vn', '[GỬI HÓA ĐƠN VAT] Quyết toán chi phí phần mềm HD-2026-001', 'Tiền hàng 10.000.000 đ, thuế VAT 1.000.000 đ, tổng thanh toán là 11.000.000 đ.', 'Finance', 'P3 - Medium', 'Trung lập', 'Hóa đơn khớp 100% (VALIDATED)', NOW() + INTERVAL '12 hours', 'PROCESSED', NOW() - INTERVAL '20 minutes'),
+      ('Nguyễn Thị Thảo', 'trangltk.24it@vku.udn.vn', '[HỎI THỦ TỤC] Hướng dẫn làm lại thẻ từ và đăng ký gửi xe máy', 'Kính gửi phòng Hành chính, tôi là nhân viên mới cần hướng dẫn làm lại thẻ từ ra vào tòa nhà.', 'General', 'P4 - Low', 'Trung lập', 'Thủ tục hành chính thông thường (SLA 48h)', NOW() + INTERVAL '48 hours', 'PROCESSED', NOW() - INTERVAL '10 minutes');
     `);
 
-    // 6. Vé hỗ trợ & SLA (tickets) - Đa trạng thái (OPEN, RESOLVED, IN_PROGRESS)
+    // 6. Vé hỗ trợ & SLA (tickets) - Đa trạng thái (OPEN, IN_PROGRESS, RESOLVED) & Đa phân loại
     await this.db.query(`
       INSERT INTO tickets (ticket_code, customer_email, sender_email, title, description, summary, category, priority, assigned_to, agent_email, sla_due_at, first_response_sla, status, resolved_at, created_at) VALUES
       ('TK-VKU-1269', 'trangltk.24it@vku.udn.vn', 'trangltk.24it@vku.udn.vn', '[SỰ CỐ KHẨN CẤP] Cổng đăng ký học phần DACS4 VKU bị lỗi 504', 'Toàn bộ sinh viên không thể truy cập đăng ký môn học.', 'Lỗi 504 Gateway Timeout máy chủ Web Nginx', 'Technical', 'P1 - Critical', 'Nguyễn Văn An', 'tranngo170770@gmail.com', NOW() + INTERVAL '1 hour', NOW() + INTERVAL '1 hour', 'RESOLVED', NOW() - INTERVAL '15 minutes', NOW() - INTERVAL '1 hour'),
-      ('TK-VKU-4826', 'techlead@vng.com.vn', 'techlead@vng.com.vn', '[CẢNH BÁO KỸ THUẬT] Cụm bộ nhớ cache Redis quá tải 95% CPU', 'Hệ thống hàng đợi tin nhắn đang bị nghẽn do Redis chạm ngưỡng RAM tối đa.', 'Nghẽn hàng đợi Redis Cache Cluster', 'Technical', 'P2 - High', 'Trần Hoàng Bách', 'tranngo170770@gmail.com', NOW() + INTERVAL '4 hours', NOW() + INTERVAL '4 hours', 'RESOLVED', NOW() - INTERVAL '1 hour', NOW() - INTERVAL '3 hours'),
+      ('TK-VKU-4826', 'techlead@vng.com.vn', 'techlead@vng.com.vn', '[CẢNH BÁO KỸ THUẬT] Cụm bộ nhớ cache Redis quá tải 95% CPU', 'Hệ thống hàng đợi tin nhắn đang bị nghẽn do Redis chạm ngưỡng RAM tối đa.', 'Nghẽn hàng đợi Redis Cache Cluster', 'Technical', 'P2 - High', 'Trần Hoàng Bách', 'tranngo170770@gmail.com', NOW() + INTERVAL '4 hours', NOW() + INTERVAL '4 hours', 'IN_PROGRESS', NULL, NOW() - INTERVAL '3 hours'),
       ('TK-VKU-9157', 'trangltk.24it@vku.udn.vn', 'trangltk.24it@vku.udn.vn', '[HỎI THỦ TỤC] Hướng dẫn làm lại thẻ từ và đăng ký gửi xe máy', 'Nhân viên mới cần hướng dẫn làm lại thẻ từ ra vào tòa nhà.', 'Thủ tục hành chính cấp thẻ từ', 'General', 'P4 - Low', 'Lê Thị Mai', 'tranngo170770@gmail.com', NOW() + INTERVAL '47 hours', NOW() + INTERVAL '47 hours', 'OPEN', NULL, NOW() - INTERVAL '20 minutes'),
       ('TK-VKU-7731', 'monitor@cloud-aws.internal', 'monitor@cloud-aws.internal', '[CRITICAL P1] Đứt kết nối cổng thanh toán trực tuyến VNPay Gateway', 'Cổng thanh toán báo lỗi timeout liên tục, giao dịch thất bại 100%.', 'Đứt kết nối cổng thanh toán VNPay', 'Technical', 'P1 - Critical', 'Nguyễn Văn An', 'tranngo170770@gmail.com', NOW() + INTERVAL '45 minutes', NOW() + INTERVAL '45 minutes', 'OPEN', NULL, NOW() - INTERVAL '15 minutes'),
+      ('TK-VKU-5520', 'accountant@novacrm.vn', 'accountant@novacrm.vn', '[ĐỐI SOÁT CÔNG NỢ] Xác nhận thanh toán hợp đồng cloud quý IV', 'Cần xác nhận lại biên lai chuyển khoản và đối soát hóa đơn quý IV.', 'Đối soát hóa đơn & chứng từ thanh toán', 'Finance', 'P3 - Medium', 'Phạm Đức Trọng', 'tranngo170770@gmail.com', NOW() + INTERVAL '20 hours', NOW() + INTERVAL '20 hours', 'RESOLVED', NOW() - INTERVAL '2 hours', NOW() - INTERVAL '6 hours'),
       ('TK-VKU-3382', 'thao.dang@asiaproperties.vn', 'thao.dang@asiaproperties.vn', '[HỖ TRỢ THỦ TỤC] Mẫu phiếu đăng ký sử dụng phòng hội thảo Tòa A', 'Đăng ký sử dụng phòng họp hội trường lớn ngày 5/11.', 'Thủ tục mượn phòng hội thảo', 'General', 'P4 - Low', 'Trần Hoàng Bách', 'tranngo170770@gmail.com', NOW() - INTERVAL '1 day', NOW() - INTERVAL '1 day', 'RESOLVED', NOW() - INTERVAL '1 day', NOW() - INTERVAL '2 days');
     `);
 
-    // 7. Bản nháp duyệt thư HITL (email_drafts) - Có PENDING_APPROVAL, SENT, REJECTED
+    // 7. Bản nháp duyệt thư HITL & Dual-Mode (email_drafts) - Đủ PENDING_APPROVAL, SENT, AUTO_SENT, SUPERSEDED, REJECTED
     await this.db.query(`
       INSERT INTO email_drafts (
         ticket_code, recipient_email, sender_name, subject, proposed_subject, proposed_body,
         html_content, original_subject, original_body, confidence_score, status,
+        thread_id, version, unreplied_emails_count,
         reviewed_by, reviewed_at, sent_at, created_at
       ) VALUES
       (
@@ -489,17 +491,27 @@ export class AppController {
         '<p>Kính gửi quý đối tác, Đội ngũ kỹ thuật đã chuyển đổi sang cổng thanh toán dự phòng MoMo/ZaloPay và tái lập kết nối VNPay Gateway thành công.</p>',
         '[CRITICAL P1] Đứt kết nối cổng thanh toán trực tuyến VNPay Gateway',
         'Cổng thanh toán báo lỗi timeout liên tục, giao dịch thất bại 100%.',
-        98.8, 'PENDING_APPROVAL', NULL, NULL, NULL, NOW() - INTERVAL '10 minutes'
+        98.8, 'PENDING_APPROVAL', 'THREAD-AWS-7731', 1, 1, NULL, NULL, NULL, NOW() - INTERVAL '10 minutes'
       ),
       (
         'TK-VKU-9157', 'trangltk.24it@vku.udn.vn', 'Nguyễn Thị Thảo',
         '[GIẢI ĐÁP THỦ TỤC] Hướng dẫn làm lại thẻ từ và đăng ký gửi xe TK-VKU-9157',
         '[GIẢI ĐÁP THỦ TỤC] Hướng dẫn làm lại thẻ từ và đăng ký gửi xe TK-VKU-9157',
-        '<p>Kính gửi bạn Nguyễn Thị Thảo, Bạn vui lòng mang CCCD đến Phòng 102 - Tòa Hành chính để nhận thẻ từ mới trong giờ hành chính. Biển số xe điền vào mẫu đính kèm.</p>',
-        '<p>Kính gửi bạn Nguyễn Thị Thảo, Bạn vui lòng mang CCCD đến Phòng 102 - Tòa Hành chính để nhận thẻ từ mới trong giờ hành chính. Biển số xe điền vào mẫu đính kèm.</p>',
+        '<p>Kính gửi bạn Nguyễn Thị Thảo, Bạn vui lòng mang CCCD và bản sao giấy đăng ký xe đến Quầy Lễ tân tầng 1 hoặc Phòng Hành chính (08h30–11h30 & 13h30–17h00) để được cấp thẻ từ và vé gửi xe máy trong 1–2 ngày làm việc.</p>',
+        '<p>Kính gửi bạn Nguyễn Thị Thảo, Bạn vui lòng mang CCCD và bản sao giấy đăng ký xe đến Quầy Lễ tân tầng 1 hoặc Phòng Hành chính (08h30–11h30 & 13h30–17h00) để được cấp thẻ từ và vé gửi xe máy trong 1–2 ngày làm việc.</p>',
         '[HỎI THỦ TỤC] Hướng dẫn làm lại thẻ từ và đăng ký gửi xe máy',
         'Kính gửi phòng Hành chính, tôi là nhân viên mới cần hướng dẫn làm lại thẻ từ ra vào tòa nhà.',
-        96.5, 'PENDING_APPROVAL', NULL, NULL, NULL, NOW() - INTERVAL '5 minutes'
+        96.5, 'PENDING_APPROVAL', 'THREAD-VKU-9157', 2, 2, NULL, NULL, NULL, NOW() - INTERVAL '5 minutes'
+      ),
+      (
+        'TK-VKU-9157', 'trangltk.24it@vku.udn.vn', 'Nguyễn Thị Thảo',
+        '[BẢN CŨ] Hướng dẫn làm lại thẻ từ TK-VKU-9157',
+        '[BẢN CŨ] Hướng dẫn làm lại thẻ từ TK-VKU-9157',
+        '<p>Bản nháp cũ chỉ trả lời câu hỏi làm thẻ từ trước khi khách hàng gửi thêm câu hỏi đăng ký gửi xe máy.</p>',
+        '<p>Bản nháp cũ chỉ trả lời câu hỏi làm thẻ từ trước khi khách hàng gửi thêm câu hỏi đăng ký gửi xe máy.</p>',
+        '[HỎI THỦ TỤC] Xin làm lại thẻ từ',
+        'Tôi bị mất thẻ từ ra vào tòa nhà.',
+        91.0, 'SUPERSEDED', 'THREAD-VKU-9157', 1, 1, 'SYSTEM_SUPERSEDED', NOW() - INTERVAL '7 minutes', NULL, NOW() - INTERVAL '15 minutes'
       ),
       (
         'TK-VKU-1269', 'trangltk.24it@vku.udn.vn', 'Lê Thị Kiều Trang',
@@ -509,7 +521,17 @@ export class AppController {
         '<p>Kính gửi quý khách Lê Thị Kiều Trang, Đội ngũ Kỹ thuật đã mở rộng Connection Pool PostgreSQL và khởi động lại Nginx Reverse Proxy. Cổng đăng ký học phần đã hoạt động ổn định 100%.</p>',
         '[SỰ CỐ KHẨN CẤP] Cổng đăng ký học phần DACS4 VKU bị lỗi 504',
         'Toàn bộ sinh viên không thể truy cập đăng ký môn học, máy chủ báo lỗi 504.',
-        98.8, 'SENT', 'tranngo170770@gmail.com', NOW() - INTERVAL '15 minutes', NOW() - INTERVAL '15 minutes', NOW() - INTERVAL '1 hour'
+        98.8, 'SENT', 'THREAD-VKU-1269', 1, 1, 'tranngo170770@gmail.com', NOW() - INTERVAL '15 minutes', NOW() - INTERVAL '15 minutes', NOW() - INTERVAL '1 hour'
+      ),
+      (
+        'TK-VKU-5520', 'accountant@novacrm.vn', 'Kế Toán NovaCRM',
+        '[AUTO-PILOT] Xác nhận đối soát hóa đơn & chứng từ quý IV TK-VKU-5520',
+        '[AUTO-PILOT] Xác nhận đối soát hóa đơn & chứng từ quý IV TK-VKU-5520',
+        '<p>Kính gửi Quý đối tác NovaCRM, Bộ phận Kế toán đã kiểm tra chứng từ thanh toán quý IV: số liệu khớp 100% và đã ghi nhận quyết toán trên hệ thống.</p>',
+        '<p>Kính gửi Quý đối tác NovaCRM, Bộ phận Kế toán đã kiểm tra chứng từ thanh toán quý IV: số liệu khớp 100% và đã ghi nhận quyết toán trên hệ thống.</p>',
+        '[ĐỐI SOÁT CÔNG NỢ] Xác nhận thanh toán hợp đồng cloud quý IV',
+        'Cần xác nhận lại biên lai chuyển khoản và đối soát hóa đơn quý IV.',
+        95.2, 'AUTO_SENT', 'THREAD-FIN-5520', 1, 1, 'AI_AUTONOMOUS_AGENT', NOW() - INTERVAL '2 hours', NOW() - INTERVAL '2 hours', NOW() - INTERVAL '6 hours'
       ),
       (
         'TK-VKU-4826', 'techlead@vng.com.vn', 'Kỹ sư VNG',
@@ -519,7 +541,7 @@ export class AppController {
         '<p>Đã tăng kích thước Redis maxmemory lên 16GB và kích hoạt chính sách allkeys-lru để giải phóng bộ nhớ.</p>',
         '[CẢNH BÁO KỸ THUẬT] Cụm bộ nhớ cache Redis quá tải 95% CPU',
         'Hệ thống hàng đợi tin nhắn đang bị nghẽn do Redis chạm ngưỡng RAM tối đa.',
-        94.0, 'SENT', 'tranngo170770@gmail.com', NOW() - INTERVAL '1 hour', NOW() - INTERVAL '1 hour', NOW() - INTERVAL '3 hours'
+        94.0, 'SENT', 'THREAD-VNG-4826', 1, 1, 'tranngo170770@gmail.com', NOW() - INTERVAL '1 hour', NOW() - INTERVAL '1 hour', NOW() - INTERVAL '3 hours'
       ),
       (
         'TK-VKU-0099', 'spam-inquiry@test.com', 'Người dùng Spam',
@@ -529,7 +551,7 @@ export class AppController {
         '<p>Nội dung thư không chứa yêu cầu hỗ trợ hợp lệ theo quy chế công ty.</p>',
         '[SPAM] Yêu cầu hỗ trợ giả mạo',
         'Thư spam quảng cáo không có nội dung nghiệp vụ.',
-        60.0, 'REJECTED', 'tranngo170770@gmail.com', NOW() - INTERVAL '2 days', NULL, NOW() - INTERVAL '2 days'
+        60.0, 'REJECTED', 'THREAD-SPAM-0099', 1, 1, 'tranngo170770@gmail.com', NOW() - INTERVAL '2 days', NULL, NOW() - INTERVAL '2 days'
       );
     `);
 
@@ -568,6 +590,7 @@ export class AppController {
       ('Trần Văn Giám Đốc', 'director@vietcorp.vn', '0905123456', 'Tập đoàn Công nghệ ABC', 95, NOW() - INTERVAL '5 days'),
       ('Phạm Minh Hoàng', 'ceo@fpt-software.com', '0912345678', 'Công ty CP Bán Lẻ Toàn Cầu', 88, NOW() - INTERVAL '4 days'),
       ('Đặng Thu Thảo', 'thao.dang@asiaproperties.vn', '0987654321', 'Tập đoàn Bất Động Sản Á Châu', 92, NOW() - INTERVAL '3 days'),
+      ('Hoàng Minh Tuấn', 'tuan.hoang@sme-retail.vn', '0977112233', 'Chuỗi Bán Lẻ Minh Tuấn', 68, NOW() - INTERVAL '7 days'),
       ('Lê Thanh Long', 'long.le@logistics-viet.com', '0933445566', 'Công ty Giải Pháp Logistics Việt', 78, NOW() - INTERVAL '1 days')
       ON CONFLICT (email) DO UPDATE SET
         lead_score = EXCLUDED.lead_score,
@@ -606,6 +629,16 @@ export class AppController {
         NOW() - INTERVAL '3 days'
       ),
       (
+        (SELECT id FROM crm_customers WHERE email = 'tuan.hoang@sme-retail.vn' LIMIT 1),
+        'Gói SME Tiếp Nhận Email Bán Hàng Đa Kênh',
+        45000000,
+        'COLD_LEAD',
+        'SME_RETAIL',
+        'Lê Thị Mai',
+        3,
+        NOW() - INTERVAL '7 days'
+      ),
+      (
         (SELECT id FROM crm_customers WHERE email = 'long.le@logistics-viet.com' LIMIT 1),
         'Gói Khởi Nghiệp AI Email Automation (20 License)',
         85000000,
@@ -642,23 +675,24 @@ export class AppController {
       ('SECURITY_QUARANTINE_BLOCKED', 'TROJAN_BLOCKED', 'Hệ thống an ninh phát hiện tệp tin nhị phân độc hại 05_ma_doc_trojan_gia_lap.exe ➔ Cách ly an toàn vào Vault', '{"severity": 98.5}'::jsonb, 'SECURITY_GATEWAY', NOW() - INTERVAL '12 days'),
       ('LEAST_BUSY_AGENT_DISPATCHED', 'TK-VKU-1269', 'Thuật toán Least-Busy tự động gán vé P1 cho KTV Nguyễn Văn An (tải công việc thấp nhất: 1 vé)', '{"assigned_to": "Nguyễn Văn An"}'::jsonb, 'DISPATCHER_ENGINE', NOW() - INTERVAL '1 hour'),
       ('HITL_APPROVAL_SENT', 'TK-VKU-1269', 'Chuyên viên tranngo170770@gmail.com thẩm định và phê duyệt gửi thư trả lời kỹ thuật cho khách hàng', '{"status": "SENT"}'::jsonb, 'HITL_MODULE', NOW() - INTERVAL '15 minutes'),
-      ('EXECUTIVE_DIGEST_GENERATED', 'DAILY_24H', 'Khởi tạo thành công bản báo cáo điều hành 24h định kỳ gửi Ban Giám Đốc', '{"sla_rate": "100%"}'::jsonb, 'EXECUTIVE_REPORT', NOW() - INTERVAL '2 hours');
+      ('SELF_HOSTED_AI_TRIAGED', 'self_hosted_ai_pipeline', '[Qwen/Qwen2.5-1.5B-Instruct] Phân loại General (P4 - Low) kèm RAG Cẩm nang Thẻ từ & Gửi xe trong 2.41s', '{"model": "Qwen/Qwen2.5-1.5B-Instruct", "category": "General"}'::jsonb, 'SELF_HOSTED_AI', NOW() - INTERVAL '8 minutes'),
+      ('EXECUTIVE_DIGEST_GENERATED', 'flow06_executive_digest', 'Khởi tạo thành công bản báo cáo điều hành 24h định kỳ gửi Ban Giám Đốc', '{"sla_rate": "100%"}'::jsonb, 'EXECUTIVE_REPORT', NOW() - INTERVAL '2 hours');
     `);
 
       return {
         status: 'success',
         message: '✅ Khởi tạo thành công 100% bộ dữ liệu Mock toàn diện 14 ngày (2 tuần), bao quát đủ 9 Micro-Workflows và tất cả các nhánh nghiệp vụ!',
         data_summary: {
-          time_range: '14 ngày (17/10/2026 -> 30/10/2026)',
+          time_range: '14 ngày liên tiếp đến hôm nay',
           total_triage_logs: 16,
-          total_tickets: 5,
-          total_drafts_hitl: 5,
+          total_tickets: 6,
+          total_drafts_hitl: 7,
           total_daily_summaries: 14,
-          total_crm_customers: 4,
-          total_crm_deals: 4,
+          total_crm_customers: 5,
+          total_crm_deals: 5,
           total_invoices_ocr: 5,
           total_quarantine_threats: 4,
-          total_audit_logs: 6
+          total_audit_logs: 7
         },
         timestamp: new Date().toISOString(),
       };
