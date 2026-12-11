@@ -64,55 +64,13 @@ jobs:
           context: ./frontend
           file: ./frontend/Dockerfile
           build-args: |
-            NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL || 'https://email-automation-api-a377.onrender.com' }}
+            NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL || 'https://kieutrang.me' }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/email-automation-frontend:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/email-automation-frontend:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-  deploy-production:
-    name: Trigger CD Deploy (Render Docker Hub Pull)
-    needs: [build-and-push-backend, build-and-push-frontend]
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Trigger Render Backend Deploy Hook
-        env:
-          RENDER_BACKEND_DEPLOY_HOOK: ${{ secrets.RENDER_BACKEND_DEPLOY_HOOK }}
-        run: |
-          if [ -n "$RENDER_BACKEND_DEPLOY_HOOK" ]; then
-            HOOK_URL=$(echo "$RENDER_BACKEND_DEPLOY_HOOK" | tr -d '[:space:]')
-            HTTP_CODE=$(curl -sS --retry 3 --retry-delay 5 --max-time 30 -o /tmp/be_hook.txt -w "%{http_code}" -X POST "$HOOK_URL" || echo "000")
-            echo "Render Backend Hook HTTP: $HTTP_CODE"
-            cat /tmp/be_hook.txt || true
-            if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
-              echo "::error::Render Backend Deploy Hook failed with HTTP $HTTP_CODE"
-              exit 1
-            fi
-            echo "✅ Triggered Render Backend deploy!"
-          else
-            echo "ℹ️ RENDER_BACKEND_DEPLOY_HOOK chưa được thêm vào GitHub Secrets (bỏ qua bước trigger)."
-          fi
-
-      - name: Trigger Render Frontend Deploy Hook
-        env:
-          RENDER_FRONTEND_DEPLOY_HOOK: ${{ secrets.RENDER_FRONTEND_DEPLOY_HOOK }}
-        run: |
-          if [ -n "$RENDER_FRONTEND_DEPLOY_HOOK" ]; then
-            HOOK_URL=$(echo "$RENDER_FRONTEND_DEPLOY_HOOK" | tr -d '[:space:]')
-            HTTP_CODE=$(curl -sS --retry 3 --retry-delay 5 --max-time 30 -o /tmp/fe_hook.txt -w "%{http_code}" -X POST "$HOOK_URL" || echo "000")
-            echo "Render Frontend Hook HTTP: $HTTP_CODE"
-            cat /tmp/fe_hook.txt || true
-            if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
-              echo "::error::Render Frontend Deploy Hook failed with HTTP $HTTP_CODE"
-              exit 1
-            fi
-            echo "✅ Triggered Render Frontend deploy!"
-          else
-            echo "ℹ️ RENDER_FRONTEND_DEPLOY_HOOK chưa được thêm vào GitHub Secrets (bỏ qua bước trigger)."
-          fi
 
   deploy-vps:
     name: Auto-Deploy to Azure VPS (SSH + Docker Hub)

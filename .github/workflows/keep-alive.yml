@@ -1,4 +1,4 @@
-name: Keep-Alive Cloud Services (Supabase & Render)
+name: Keep-Alive Azure VPS & Supabase DB
 
 on:
   schedule:
@@ -9,34 +9,26 @@ on:
 
 jobs:
   keep-alive:
-    name: Ping Backend DB & Frontend
+    name: Verify Azure VPS, n8n & Supabase DB
     runs-on: ubuntu-latest
     steps:
-      - name: Wake up & Verify Render Backend + Supabase DB
+      - name: Verify Azure Backend + Supabase DB (SELECT 1)
         run: |
-          echo "Pinging Backend API health endpoint..."
+          echo "Pinging Azure Backend API health endpoint..."
           for i in 1 2 3; do
-            RESPONSE=$(curl -sS --max-time 60 -w "\nHTTP_CODE:%{http_code}" "https://email-automation-api-a377.onrender.com/api/v1/health" || true)
+            RESPONSE=$(curl -sS --max-time 30 -w "\nHTTP_CODE:%{http_code}" "https://kieutrang.me/api/v1/health" || true)
             echo "Attempt $i response:"
             echo "$RESPONSE"
             if echo "$RESPONSE" | grep -q '"db":"connected"'; then
-              echo "✅ Backend & Supabase DB connected!"
+              echo "✅ Azure Backend & Supabase DB connected!"
               exit 0
             fi
-            sleep 15
+            sleep 10
           done
-          echo "⚠️ Warning: Backend responded but DB may be paused/degraded."
+          echo "::error::Azure Backend / Supabase DB health check failed!"
+          exit 1
 
-      - name: Ping Render Frontend
+      - name: Verify Azure Frontend & n8n
         run: |
-          curl -sS --max-time 60 -o /dev/null -w "Frontend HTTP: %{http_code}\n" "https://email-automation-vku.onrender.com" || true
-
-      - name: Ping Hugging Face Space (Optional)
-        env:
-          OLLAMA_HF_SPACE_URL: ${{ vars.OLLAMA_HF_SPACE_URL }}
-        run: |
-          if [ -n "$OLLAMA_HF_SPACE_URL" ]; then
-            curl -sS --max-time 60 -o /dev/null -w "HF Space HTTP: %{http_code}\n" "${OLLAMA_HF_SPACE_URL%/}/gradio_api/info" || true
-          else
-            echo "Skipped: OLLAMA_HF_SPACE_URL variable not set."
-          fi
+          curl -fsS --max-time 20 -o /dev/null -w "Frontend (kieutrang.me) HTTP: %{http_code}\n" "https://kieutrang.me/tickets"
+          curl -fsS --max-time 20 -o /dev/null -w "n8n (n8n.kieutrang.me) HTTP: %{http_code}\n" "https://n8n.kieutrang.me"
