@@ -247,31 +247,57 @@ export class AppController {
   // 📊 BÁO CÁO ĐIỀU HÀNH 24H CHO BAN GIÁM ĐỐC
   // =========================================================================
   @Post('api/v1/analytics/send-daily-digest')
-  async triggerDailyDigest() {
-    // 1. Kích hoạt Luồng 6 trên n8n Orchestrator (ghi nhận Execution & lưu daily_summaries)
-    const n8nBaseUrl = process.env.N8N_BASE_URL || (process.env.DATABASE_URL?.includes('supabase') ? 'https://berserk-quail.pikapod.net' : 'http://localhost:5678');
-    fetch(`${n8nBaseUrl}/webhook/m2-flow6-digest-trigger`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ triggered_at: new Date().toISOString() }),
-    }).catch(() => {});
+  async triggerDailyDigest(@Body() body?: any) {
+    if (body?.ai_engine === 'qwen_self_hosted') {
+      return this.aiService.generateLocalExecutiveDigest();
+    }
 
-    // 2. Luôn gửi báo cáo thật qua Brevo HTTPS 443 vì webhook n8n trả onReceived ngay trước khi chạy Node 5/9
-    const stats = await this.db.query(`
-      SELECT 
-        (SELECT COUNT(*)::int FROM email_triage_logs) as total,
-        (SELECT COUNT(*)::int FROM tickets WHERE priority LIKE '%P1%') as p1_count,
-        (SELECT COUNT(*)::int FROM tickets) as tickets_count,
-        (SELECT COALESCE(SUM(expected_budget), 0)::bigint FROM crm_deals) as pipeline_total,
-        '100%' as sla_rate;
-    `);
-    const data = stats.rows[0] || {};
-    const res = await this.mailService.sendExecutiveDailyDigest(data, 'tranngo170770@gmail.com');
+    // 1. Kích hoạt Luồng 6 trên n8n Orchestrator (ghi nhận Execution, lưu daily_summaries & tự gửi mail qua SMTP)
+    const n8nBaseUrl = process.env.N8N_BASE_URL || (process.env.DATABASE_URL?.includes('supabase') ? 'https://berserk-quail.pikapod.net' : 'http://localhost:5678');
+    let n8nOk = false;
+    try {
+      const n8nRes = await fetch(`${n8nBaseUrl}/webhook/m2-flow6-digest-trigger`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ triggered_at: new Date().toISOString() }),
+        signal: AbortSignal.timeout(6000),
+      });
+      if (n8nRes.ok) n8nOk = true;
+    } catch {
+      n8nOk = false;
+    }
+
+    const rRes = await this.db.query(
+      `SELECT DISTINCT ON (LOWER(COALESCE(email, recipient_email)))
+         COALESCE(email, recipient_email) AS email
+       FROM daily_digest_recipients
+       WHERE is_active = true AND COALESCE(email, recipient_email) IS NOT NULL
+       ORDER BY LOWER(COALESCE(email, recipient_email)), id ASC
+       LIMIT 1;`
+    );
+    const targetEmail = rRes.rows[0]?.email || 'tranngo170770@gmail.com';
+
+    // 2. Chỉ fallback gửi qua Brevo HTTPS 443 nếu n8n không phản hồi (tránh gửi trùng 2-4 thư)
+    let res: any = n8nOk ? 'DELEGATED_TO_N8N' : null;
+    if (!n8nOk) {
+      const stats = await this.db.query(`
+        SELECT 
+          (SELECT COUNT(*)::int FROM email_triage_logs) as total,
+          (SELECT COUNT(*)::int FROM tickets WHERE priority LIKE '%P1%') as p1_count,
+          (SELECT COUNT(*)::int FROM tickets) as tickets_count,
+          (SELECT COALESCE(SUM(expected_budget), 0)::bigint FROM crm_deals) as pipeline_total,
+          '100%' as sla_rate;
+      `);
+      const data = stats.rows[0] || {};
+      res = await this.mailService.sendExecutiveDailyDigest(data, targetEmail);
+    }
+
     return {
       success: true,
+      engine: 'gemini_n8n',
       service: 'Báo Cáo Điều Hành 24H',
-      recipient: 'tranngo170770@gmail.com',
-      result: res ? 'SENT_SUCCESS' : 'FAILED',
+      recipient: targetEmail,
+      result: res ? (n8nOk ? 'SENT_BY_N8N' : 'SENT_SUCCESS') : 'FAILED',
       dispatched_at: new Date().toISOString(),
     };
   }
@@ -281,6 +307,10 @@ export class AppController {
   // =========================================================================
   @Post('api/v1/crm/trigger-followup')
   async triggerSalesFollowup(@Body() body: any) {
+    if (body?.ai_engine === 'qwen_self_hosted') {
+      return this.aiService.generateLocalSalesFollowup(body);
+    }
+
     const n8nBaseUrl = process.env.N8N_BASE_URL || (process.env.DATABASE_URL?.includes('supabase') ? 'https://berserk-quail.pikapod.net' : 'http://localhost:5678');
     const targetEmail = body.email || 'trangltk.24it@vku.udn.vn';
 

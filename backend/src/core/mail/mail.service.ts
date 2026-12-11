@@ -110,7 +110,8 @@ export class MailService {
   // 1. Gửi thông báo vé mới cho Ban Tiếp Nhận Doanh Nghiệp (tranngo170770@gmail.com)
   async notifyEnterpriseNewTicket(ticket: any) {
     const to = 'tranngo170770@gmail.com';
-    const subject = `[TIẾP NHẬN MỚI] Sự cố ${ticket.priority || 'P1'} từ ${ticket.sender_email || ticket.customer_email} - Mã vé: ${ticket.ticket_code}`;
+    const typeLabel = String(ticket.priority || '').includes('P1') ? 'Sự cố' : 'Yêu cầu';
+    const subject = `[TIẾP NHẬN MỚI] ${typeLabel} ${ticket.priority || 'P4 - Low'} từ ${ticket.sender_email || ticket.customer_email} - Mã vé: ${ticket.ticket_code}`;
     const html = `
       <!DOCTYPE html>
       <html>

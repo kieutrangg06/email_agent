@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MailModule } from '../../core/mail/mail.module';
+import { AnalyticsModule } from '../analytics/analytics.module';
 import { AuditModule } from '../audit/audit.module';
 import { CrmModule } from '../crm/crm.module';
 import { DraftsModule } from '../drafts/drafts.module';
@@ -12,6 +13,7 @@ import { AiService } from './ai.service';
 @Module({
   imports: [
     MailModule,
+    AnalyticsModule,
     KnowledgeModule,
     AuditModule,
     TicketsModule,

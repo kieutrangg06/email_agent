@@ -292,6 +292,7 @@ export default function AnalyticsPage() {
   const [loading, setLoading] = useState(true);
   const [selectedSummary, setSelectedSummary] = useState<DailySummary | null>(null);
   const [isSendingDigest, setIsSendingDigest] = useState(false);
+  const [aiEngineMode, setAiEngineMode] = useState<'gemini_n8n' | 'qwen_self_hosted'>('gemini_n8n');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -304,10 +305,14 @@ export default function AnalyticsPage() {
     try {
       const res = await fetch(`${API_BASE_URL}/api/v1/analytics/send-daily-digest`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ai_engine: aiEngineMode }),
       });
       const data = await res.json();
       if (data.success) {
-        showToast('🚀 Đã gửi Báo Cáo Điều Hành 24H gửi Ban Giám Đốc (tranngo170770@gmail.com) thành công!');
+        const viaLabel = data.engine === 'qwen_self_hosted' ? `AI Local (${data.model || 'Qwen2.5'})` : 'Gemini (n8n)';
+        showToast(`🚀 Đã gửi Báo Cáo Điều Hành 24H qua ${viaLabel} tới ${data.recipient || 'tranngo170770@gmail.com'} thành công!`);
+        fetchData();
       } else {
         showToast('Không thể gửi báo cáo điều hành');
       }
@@ -529,7 +534,34 @@ export default function AnalyticsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setAiEngineMode('gemini_n8n')}
+              className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                aiEngineMode === 'gemini_n8n'
+                  ? 'bg-white text-rose-600 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+              title="Chạy Luồng 6 qua n8n Orchestrator (Gemini)"
+            >
+              ✨ Gemini (n8n)
+            </button>
+            <button
+              type="button"
+              onClick={() => setAiEngineMode('qwen_self_hosted')}
+              className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                aiEngineMode === 'qwen_self_hosted'
+                  ? 'bg-white text-indigo-600 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+              title="Chạy Luồng 6 trực tiếp bằng AI Local (Ollama / HF Qwen2.5)"
+            >
+              🧠 AI Local
+            </button>
+          </div>
+
           <button
             type="button"
             disabled={isSendingDigest}

@@ -1,5 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { DatabaseService } from '../../core/database/database.service';
 import { MailService } from '../../core/mail/mail.service';
+import { AnalyticsService } from '../analytics/analytics.service';
 import { AuditService } from '../audit/audit.service';
 import { CrmService } from '../crm/crm.service';
 import { DraftsService } from '../drafts/drafts.service';
@@ -35,6 +37,8 @@ export class AiService {
   private readonly defaultModel = process.env.OLLAMA_MODEL || 'qwen2.5:1.5b';
 
   constructor(
+    private readonly db: DatabaseService,
+    private readonly analyticsService: AnalyticsService,
     private readonly knowledgeService: KnowledgeService,
     private readonly mailService: MailService,
     private readonly auditService: AuditService,
@@ -227,9 +231,12 @@ export class AiService {
           model,
           messages,
           stream: false,
+          keep_alive: '24h',
           ...(jsonMode ? { format: 'json' } : {}),
           options: {
             temperature: 0.2,
+            num_ctx: 1536,
+            num_predict: 320,
           },
         }),
       });
@@ -813,11 +820,9 @@ ${ragSnippet || '(Không có tài liệu)'}`;
       });
       createdTicket = ticketRes?.ticket || { ticket_code: ticketCode, title: subject, priority, sender_email: senderEmail, assigned_to: chosenAgent.full_name };
 
-      // Gửi email biên nhận cho khách & cảnh báo P1 cho kỹ thuật viên
+      // Gửi email biên nhận cho khách & thông báo tiếp nhận cho doanh nghiệp (bao gồm P1, Technical & General P4)
       await this.mailService.confirmCustomerTicketReceived(createdTicket).catch(() => {});
-      if (priority.includes('P1') || category === 'Technical') {
-        await this.mailService.notifyEnterpriseNewTicket(createdTicket).catch(() => {});
-      }
+      await this.mailService.notifyEnterpriseNewTicket(createdTicket).catch(() => {});
 
       const rawSuggested = this.cleanReplyBody(ai.suggested_reply || '');
       const topRagDoc = docs[0];
@@ -925,6 +930,18 @@ ${ragSnippet || '(Không có tài liệu)'}`;
           )
           .catch(() => {});
       }
+
+      // Gửi email xác nhận đối soát hóa đơn cho khách hàng / người gửi
+      if (senderEmail && senderEmail.includes('@')) {
+        const isMismatch = discrepancy > 1.0;
+        const custSubject = isMismatch
+          ? `[XÁC NHẬN HÓA ĐƠN - CẦN ĐỐI CHIẾU] Chứng từ ${createdInvoice.invoice_number} có chênh lệch số học`
+          : `[XÁC NHẬN HÓA ĐƠN HỢP LỆ] Đã tiếp nhận & đối soát hóa đơn ${createdInvoice.invoice_number}`;
+        const custHtml = isMismatch
+          ? `<p>Kính gửi <b>${senderName}</b>,</p><p>Hệ thống Kế toán Tự động đã tiếp nhận hóa đơn <b>${createdInvoice.invoice_number}</b>. Tuy nhiên qua đối soát sơ bộ: Tiền hàng (<b>${subtotal.toLocaleString('vi-VN')} đ</b>) + Thuế VAT (<b>${vatAmount.toLocaleString('vi-VN')} đ</b>) đang lệch <b>${discrepancy.toLocaleString('vi-VN')} đ</b> so với Tổng thanh toán (<b>${totalAmount.toLocaleString('vi-VN')} đ</b>).</p><p>Bộ phận Tài chính - Kế toán sẽ liên hệ lại để đối chiếu chứng từ chính thức.</p>`
+          : `<p>Kính gửi <b>${senderName}</b>,</p><p>Hệ thống Kế toán Tự động đã tiếp nhận và đối soát hợp lệ 100% hóa đơn <b>${createdInvoice.invoice_number}</b> (Tiền hàng: <b>${subtotal.toLocaleString('vi-VN')} đ</b> + VAT: <b>${vatAmount.toLocaleString('vi-VN')} đ</b> = Tổng: <b>${totalAmount.toLocaleString('vi-VN')} đ</b>).</p><p>Chứng từ đã được chuyển sang trạng thái <b>VALIDATED</b> để xử lý theo quy trình thanh toán.</p>`;
+        await this.mailService.sendMail(senderEmail, custSubject, custHtml, 'Enterprise Finance Confirmation').catch(() => {});
+      }
     }
 
     return {
@@ -949,6 +966,215 @@ ${ragSnippet || '(Không có tài liệu)'}`;
         urgency_reason: ai.urgency_reason || '',
         suggested_reply: createdDraft?.proposed_body || ai.suggested_reply || '',
       },
+    };
+  }
+
+  /**
+   * Luồng 6 (Self-Hosted AI Local): Tổng hợp Báo cáo Điều hành 24H bằng Qwen2.5
+   */
+  async generateLocalExecutiveDigest() {
+    const started = Date.now();
+    const statsRes = await this.db.query(`
+      SELECT 
+        (SELECT COUNT(*)::int FROM email_triage_logs) AS total,
+        (SELECT COUNT(*)::int FROM email_quarantine_vault) AS spam_blocked,
+        (SELECT COUNT(*)::int FROM tickets) AS tickets_count,
+        (SELECT COUNT(*)::int FROM tickets WHERE priority ILIKE '%P1%') AS p1_count,
+        (SELECT COUNT(*)::int FROM tickets WHERE status IN ('RESOLVED', 'CLOSED')) AS resolved_tickets,
+        (SELECT COUNT(*)::int FROM tickets WHERE priority ILIKE '%P1%' AND created_at >= NOW() - INTERVAL '7 days' AND created_at < CURRENT_DATE) AS p1_past_7_days,
+        (SELECT COALESCE(SUM(expected_budget), 0)::bigint FROM crm_deals) AS pipeline_total;
+    `);
+    const row = statsRes.rows[0] || {};
+    const totalEmails = Number(row.total || 0);
+    const spamBlocked = Number(row.spam_blocked || 0);
+    const ticketsCount = Number(row.tickets_count || 0);
+    const p1Count = Number(row.p1_count || 0);
+    const resolvedTickets = Number(row.resolved_tickets || 0);
+    const pipelineTotal = Number(row.pipeline_total || 0);
+    const p1Past7 = Number(row.p1_past_7_days || 0);
+    const slaRate = ticketsCount > 0 ? Number(((resolvedTickets / ticketsCount) * 100).toFixed(1)) : 100.0;
+    const avgDailyP1 = p1Past7 / 7;
+    const incidentSpike = p1Count >= 3 || (avgDailyP1 > 0 && p1Count > avgDailyP1 * 1.2);
+
+    const probe = await this.probeOllama();
+    const model = probe.models[0] || this.defaultModel;
+    let executiveSummary = `Tổng kết 24H: Tiếp nhận ${totalEmails} email (chặn ${spamBlocked} spam), tạo ${ticketsCount} vé hỗ trợ (${p1Count} P1), tỷ lệ SLA ${slaRate}%, pipeline đạt ${pipelineTotal.toLocaleString('vi-VN')} VNĐ.`;
+
+    if (probe.available && probe.endpoint) {
+      try {
+        const llm = await this.callLlmChat(probe.mode, probe.endpoint, model, [
+          {
+            role: 'system',
+            content:
+              'Bạn là Trợ lý Điều hành Doanh nghiệp (Flow 6). Hãy viết bản tóm tắt điều hành ngắn gọn bằng tiếng Việt (tối đa 4 gạch đầu dòng, chỉ dùng đúng các con số được cung cấp, không bịa thêm số liệu).',
+          },
+          {
+            role: 'user',
+            content: `Số liệu thật: tổng email=${totalEmails}, spam chặn=${spamBlocked}, tổng ticket=${ticketsCount}, sự cố P1=${p1Count}, đã xử lý=${resolvedTickets}, SLA=${slaRate}%, pipeline=${pipelineTotal.toLocaleString('vi-VN')} VNĐ, đột biến P1=${incidentSpike ? 'CÓ' : 'KHÔNG'}. Hãy tóm tắt tình hình và 1 khuyến nghị hành động.`,
+          },
+        ]);
+        if (llm.content?.trim()) {
+          executiveSummary = llm.content.trim();
+        }
+      } catch (err: any) {
+        this.logger.warn(`AI Local Digest fallback summary: ${err?.message || err}`);
+      }
+    }
+
+    const reportDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+    const savedDigest = await this.analyticsService.saveDigest({
+      report_date: reportDate,
+      total_emails_received: totalEmails,
+      total_tickets_created: ticketsCount,
+      sla_compliance_rate: slaRate,
+      executive_summary: executiveSummary,
+      anomaly_detected: incidentSpike,
+      incident_spike: incidentSpike,
+    });
+
+    const recipients = await this.analyticsService.getDigestRecipients();
+    const targetEmail = recipients[0]?.email || 'tranngo170770@gmail.com';
+    const sent = await this.mailService
+      .sendExecutiveDailyDigest(
+        {
+          total: totalEmails,
+          p1_count: p1Count,
+          tickets_count: ticketsCount,
+          pipeline_total: pipelineTotal,
+          sla_rate: `${slaRate}%`,
+        },
+        targetEmail,
+      )
+      .catch(() => null);
+
+    await this.auditService
+      .createLog({
+        event_type: 'SELF_HOSTED_AI_DIGEST',
+        workflow_id: 'self_hosted_ai_flow6',
+        description: `[${model}] Tạo & gửi Báo cáo Điều hành 24H tới ${targetEmail} (${((Date.now() - started) / 1000).toFixed(2)}s)`,
+        payload_snapshot: { reportDate, totalEmails, p1Count, pipelineTotal, model, provider: probe.mode },
+      })
+      .catch(() => {});
+
+    return {
+      success: true,
+      engine: 'qwen_self_hosted',
+      provider: probe.available ? (probe.mode === 'gradio' ? 'hf-zerogpu-qwen2.5' : 'ollama-local') : 'deterministic-fallback',
+      model,
+      duration_ms: Date.now() - started,
+      service: 'Báo Cáo Điều Hành 24H (AI Local)',
+      recipient: targetEmail,
+      result: sent ? 'SENT_SUCCESS' : 'FAILED',
+      summary: savedDigest,
+      executive_summary: executiveSummary,
+      dispatched_at: new Date().toISOString(),
+    };
+  }
+
+  /**
+   * Luồng 8 (Self-Hosted AI Local): Soạn & gửi email chăm sóc khách hàng báo giá bằng Qwen2.5
+   */
+  async generateLocalSalesFollowup(dto?: { email?: string; deal_id?: number }) {
+    const started = Date.now();
+    const targetInputEmail = dto?.email?.trim() || 'trangltk.24it@vku.udn.vn';
+
+    const dealRes = await this.db.query(
+      `SELECT d.*, c.full_name as customer_name, c.email as customer_email, c.company_name
+       FROM crm_deals d
+       LEFT JOIN crm_customers c ON d.customer_id = c.id
+       ORDER BY d.last_contacted_at ASC NULLS FIRST, d.created_at DESC
+       LIMIT 10;`,
+    );
+    const rows = dealRes.rows || [];
+    const deal =
+      (dto?.deal_id ? rows.find((r) => Number(r.id) === Number(dto.deal_id)) : null) ||
+      rows.find((r) => String(r.customer_email || '').toLowerCase() === targetInputEmail.toLowerCase()) ||
+      rows[0] || {
+        id: null,
+        customer_name: 'Quý Khách Hàng',
+        customer_email: targetInputEmail,
+        deal_name: 'Hợp đồng giải pháp Email Automation Enterprise',
+        expected_budget: 250000000,
+        followup_count: 0,
+      };
+
+    if (deal?.id) {
+      await this.crmService
+        .updateDealActivity(Number(deal.id), {
+          stage: Number(deal.followup_count || 0) >= 2 ? 'COLD_LEAD' : 'QUOTED',
+        })
+        .catch(() => {});
+    }
+
+    const recipient = deal.customer_email || targetInputEmail;
+    const customerName = deal.customer_name || 'Quý khách';
+    const dealName = deal.deal_name || 'Gói giải pháp Email Automation Enterprise';
+    const budgetText = Number(deal.expected_budget || 0).toLocaleString('vi-VN');
+
+    const probe = await this.probeOllama();
+    const model = probe.models[0] || this.defaultModel;
+    let followupBody = `Kính gửi ${customerName},\n\nĐội ngũ tư vấn Enterprise gửi lời hỏi thăm về hồ sơ báo giá "${dealName}" (ngân sách dự kiến ${budgetText} VNĐ). Chúng tôi sẵn sàng sắp xếp buổi demo trực tiếp và điều chỉnh phương án triển khai phù hợp nhất với doanh nghiệp của bạn.\n\nTrân trọng,\nĐội ngũ Kinh doanh Enterprise`;
+
+    if (probe.available && probe.endpoint) {
+      try {
+        const llm = await this.callLlmChat(probe.mode, probe.endpoint, model, [
+          {
+            role: 'system',
+            content:
+              'Bạn là Chuyên viên CSKH & Kinh doanh B2B (Flow 8). Hãy viết một bức thư chăm sóc khách hàng ngắn gọn (3-4 câu), lịch sự bằng tiếng Việt để hỏi thăm sau khi gửi báo giá và mời hẹn demo 1-1. Chỉ viết phần nội dung thư, không thêm JSON.',
+          },
+          {
+            role: 'user',
+            content: `Khách hàng: ${customerName}. Gói giải pháp: ${dealName}. Lần chăm sóc thứ ${Number(deal.followup_count || 0) + 1}.`,
+          },
+        ]);
+        if (llm.content?.trim()) {
+          followupBody = llm.content.trim();
+        }
+      } catch (err: any) {
+        this.logger.warn(`AI Local Follow-up fallback template: ${err?.message || err}`);
+      }
+    }
+
+    const htmlBody = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden;">
+        <div style="background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%); color: #ffffff; padding: 24px;">
+          <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.85;">AI Local Follow-up &bull; ${model}</div>
+          <h2 style="margin: 8px 0 4px 0;">Chăm Sóc &amp; Hỗ Trợ Tư Vấn Giải Pháp</h2>
+          <div style="font-size: 13px; opacity: 0.9;">Cơ hội: <b>${dealName}</b></div>
+        </div>
+        <div style="padding: 24px; color: #1e293b; font-size: 14px; line-height: 1.7; white-space: pre-line;">
+          ${followupBody.replace(/</g, '&lt;').replace(/>/g, '&gt;')}
+        </div>
+        <div style="background: #f8fafc; padding: 14px 24px; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0;">
+          Hệ thống CRM AI Automation VKU &bull; Engine: ${probe.mode === 'gradio' ? 'HF ZeroGPU Qwen2.5' : 'Ollama Local Qwen2.5'}
+        </div>
+      </div>
+    `;
+    const sent = await this.mailService
+      .sendMail(recipient, `[CHĂM SÓC BÁO GIÁ - ${model}] ${dealName}`, htmlBody, 'Enterprise AI CRM Follow-up')
+      .catch(() => null);
+
+    await this.auditService
+      .createLog({
+        event_type: 'SELF_HOSTED_AI_FOLLOWUP',
+        workflow_id: 'self_hosted_ai_flow8',
+        description: `[${model}] Chăm sóc báo giá tới ${recipient} cho deal "${dealName}" (${((Date.now() - started) / 1000).toFixed(2)}s)`,
+        payload_snapshot: { deal_id: deal.id || null, recipient, dealName, model, provider: probe.mode },
+      })
+      .catch(() => {});
+
+    return {
+      success: true,
+      engine: 'qwen_self_hosted',
+      provider: probe.available ? (probe.mode === 'gradio' ? 'hf-zerogpu-qwen2.5' : 'ollama-local') : 'deterministic-fallback',
+      model,
+      duration_ms: Date.now() - started,
+      service: 'Tự Động Chăm Sóc & Theo Dõi Báo Giá (AI Local)',
+      recipient,
+      result: sent ? 'SENT_SUCCESS' : 'FAILED',
+      generated_message: followupBody,
+      dispatched_at: new Date().toISOString(),
     };
   }
 }

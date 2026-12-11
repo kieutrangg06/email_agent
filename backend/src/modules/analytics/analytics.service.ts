@@ -104,9 +104,14 @@ export class AnalyticsService {
 
   async getDigestRecipients() {
     const res = await this.db.query(
-      `SELECT id, director_name, COALESCE(email, recipient_email) AS email 
-       FROM daily_digest_recipients 
-       WHERE is_active = true;`
+      `SELECT DISTINCT ON (LOWER(COALESCE(email, recipient_email)))
+         id,
+         director_name,
+         COALESCE(email, recipient_email) AS email
+       FROM daily_digest_recipients
+       WHERE is_active = true
+         AND COALESCE(email, recipient_email) IS NOT NULL
+       ORDER BY LOWER(COALESCE(email, recipient_email)), id ASC;`
     );
     if (res.rows.length === 0) {
       return [{ id: 1, director_name: 'Ban Giám Đốc', email: 'tranngo170770@gmail.com' }];

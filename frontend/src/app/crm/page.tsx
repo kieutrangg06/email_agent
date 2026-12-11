@@ -42,6 +42,7 @@ export default function CrmPage() {
 
   // Follow-up State
   const [isTriggeringFollowup, setIsTriggeringFollowup] = useState(false);
+  const [aiEngineMode, setAiEngineMode] = useState<'gemini_n8n' | 'qwen_self_hosted'>('gemini_n8n');
   const targetFollowupEmail = 'trangltk.24it@vku.udn.vn';
 
   const showToast = (msg: string) => {
@@ -56,11 +57,12 @@ export default function CrmPage() {
       const res = await fetch(`${API_BASE_URL}/api/v1/crm/trigger-followup`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: targetFollowupEmail }),
+        body: JSON.stringify({ email: targetFollowupEmail, ai_engine: aiEngineMode }),
       });
       const data = await res.json();
       if (data.success) {
-        showToast(`⏰ Đã gửi email chăm sóc & theo dõi báo giá tự động tới khách hàng (${data.recipient || targetFollowupEmail}) thành công!`);
+        const viaLabel = data.engine === 'qwen_self_hosted' ? `AI Local (${data.model || 'Qwen2.5'})` : 'Gemini (n8n)';
+        showToast(`⏰ Đã gửi email chăm sóc báo giá qua ${viaLabel} tới (${data.recipient || targetFollowupEmail}) thành công!`);
         await fetchData();
         setTimeout(() => { fetchData(); }, 2000);
       } else {
@@ -146,7 +148,34 @@ export default function CrmPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setAiEngineMode('gemini_n8n')}
+              className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                aiEngineMode === 'gemini_n8n'
+                  ? 'bg-white text-rose-600 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+              title="Chạy Luồng 8 qua n8n Orchestrator (Gemini)"
+            >
+              ✨ Gemini (n8n)
+            </button>
+            <button
+              type="button"
+              onClick={() => setAiEngineMode('qwen_self_hosted')}
+              className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                aiEngineMode === 'qwen_self_hosted'
+                  ? 'bg-white text-indigo-600 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+              title="Chạy Luồng 8 trực tiếp bằng AI Local (Ollama / HF Qwen2.5)"
+            >
+              🧠 AI Local
+            </button>
+          </div>
+
           <button
             onClick={handleTriggerFollowup}
             disabled={isTriggeringFollowup}
