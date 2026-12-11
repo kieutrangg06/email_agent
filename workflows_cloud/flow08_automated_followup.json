@@ -114,7 +114,7 @@
       },
       "parameters": {
         "fromEmail": "kieutrangg06123@gmail.com",
-        "toEmail": "={{ $json.email }}",
+        "toEmail": "={{ $('5. Check Follow-up Stage Code').first().json.email }}",
         "subject": "={{ (function() { try { const p = JSON.parse(String($json.output || '').replace(/```json/g,'').replace(/```/g,'').trim()); if (p.email_subject) return p.email_subject; } catch(e){} return '[NovaCRM] Chăm sóc giải pháp - ' + $('5. Check Follow-up Stage Code').first().json.deal_name; })() }}",
         "html": "={{ (function() { try { const p = JSON.parse(String($json.output || '').replace(/```json/g,'').replace(/```/g,'').trim()); if (p.email_body_html) return p.email_body_html; } catch(e){} return '<p>Kính gửi ' + ($('5. Check Follow-up Stage Code').first().json.full_name || 'Quý khách') + ',<br/>Đội ngũ NovaCRM xin phép liên hệ lại để hỗ trợ trao đổi giải pháp.</p>'; })() }}",
         "options": {}

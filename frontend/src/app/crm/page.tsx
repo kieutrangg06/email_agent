@@ -60,7 +60,9 @@ export default function CrmPage() {
       });
       const data = await res.json();
       if (data.success) {
-        showToast(`⏰ Đã gửi email chăm sóc & theo dõi báo giá tự động tới khách hàng (${targetFollowupEmail}) thành công!`);
+        showToast(`⏰ Đã gửi email chăm sóc & theo dõi báo giá tự động tới khách hàng (${data.recipient || targetFollowupEmail}) thành công!`);
+        await fetchData();
+        setTimeout(() => { fetchData(); }, 2000);
       } else {
         showToast('Không thể kích hoạt chuỗi follow-up');
       }
