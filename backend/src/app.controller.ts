@@ -248,19 +248,37 @@ export class AppController {
   // =========================================================================
   @Post('api/v1/analytics/send-daily-digest')
   async triggerDailyDigest() {
-    // 1. Kích hoạt Luồng 6 trên n8n Orchestrator (Localhost hoặc Cloud PikaPods)
+    // 1. Kích hoạt Luồng 6 trên n8n Orchestrator (nếu n8n thành công thì không gửi trùng ở Backend)
     const n8nBaseUrl = process.env.N8N_BASE_URL || (process.env.DATABASE_URL?.includes('supabase') ? 'https://berserk-quail.pikapod.net' : 'http://localhost:5678');
-    fetch(`${n8nBaseUrl}/webhook/m2-flow6-digest-trigger`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ triggered_at: new Date().toISOString() }),
-    }).catch(() => {});
+    let n8nSent = false;
+    try {
+      const n8nRes = await fetch(`${n8nBaseUrl}/webhook/m2-flow6-digest-trigger`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ triggered_at: new Date().toISOString() }),
+        signal: AbortSignal.timeout(6000),
+      });
+      if (n8nRes.ok) n8nSent = true;
+    } catch {
+      n8nSent = false;
+    }
+
+    if (n8nSent) {
+      return {
+        success: true,
+        service: 'Báo Cáo Điều Hành 24H',
+        recipient: 'tranngo170770@gmail.com',
+        result: 'DISPATCHED_VIA_N8N_FLOW6',
+        dispatched_at: new Date().toISOString(),
+      };
+    }
 
     const stats = await this.db.query(`
       SELECT 
-        (SELECT COUNT(*) FROM email_triage_logs) as total,
-        (SELECT COUNT(*) FROM tickets WHERE priority LIKE '%P1%') as p1_count,
-        (SELECT COUNT(*) FROM tickets) as tickets_count,
+        (SELECT COUNT(*)::int FROM email_triage_logs) as total,
+        (SELECT COUNT(*)::int FROM tickets WHERE priority LIKE '%P1%') as p1_count,
+        (SELECT COUNT(*)::int FROM tickets) as tickets_count,
+        (SELECT COALESCE(SUM(expected_budget), 0)::bigint FROM crm_deals) as pipeline_total,
         '100%' as sla_rate;
     `);
     const data = stats.rows[0] || {};
@@ -269,7 +287,7 @@ export class AppController {
       success: true,
       service: 'Báo Cáo Điều Hành 24H',
       recipient: 'tranngo170770@gmail.com',
-      result: res ? 'SENT_SUCCESS' : 'FAILED',
+      result: res ? 'SENT_SUCCESS_FALLBACK' : 'FAILED',
       dispatched_at: new Date().toISOString(),
     };
   }
@@ -279,17 +297,34 @@ export class AppController {
   // =========================================================================
   @Post('api/v1/crm/trigger-followup')
   async triggerSalesFollowup(@Body() body: any) {
-    // 1. Kích hoạt Luồng 8 trên n8n Orchestrator (Localhost hoặc Cloud PikaPods)
+    // 1. Kích hoạt Luồng 8 trên n8n Orchestrator (nếu n8n thành công thì không gửi trùng ở Backend)
     const n8nBaseUrl = process.env.N8N_BASE_URL || (process.env.DATABASE_URL?.includes('supabase') ? 'https://berserk-quail.pikapod.net' : 'http://localhost:5678');
-    fetch(`${n8nBaseUrl}/webhook/m3-flow8-followup-trigger`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ triggered_at: new Date().toISOString(), target_email: body.email }),
-    }).catch(() => {});
-
     const targetEmail = body.email || 'trangltk.24it@vku.udn.vn';
+    let n8nSent = false;
+    try {
+      const n8nRes = await fetch(`${n8nBaseUrl}/webhook/m3-flow8-followup-trigger`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ triggered_at: new Date().toISOString(), target_email: targetEmail }),
+        signal: AbortSignal.timeout(6000),
+      });
+      if (n8nRes.ok) n8nSent = true;
+    } catch {
+      n8nSent = false;
+    }
+
+    if (n8nSent) {
+      return {
+        success: true,
+        service: 'Tự Động Chăm Sóc & Theo Dõi Báo Giá',
+        recipient: targetEmail,
+        result: 'DISPATCHED_VIA_N8N_FLOW8',
+        dispatched_at: new Date().toISOString(),
+      };
+    }
+
     const dRes = await this.db.query(
-      `SELECT * FROM crm_deals ORDER BY created_at DESC LIMIT 1;`
+      `SELECT d.*, c.full_name as customer_name FROM crm_deals d LEFT JOIN crm_customers c ON d.customer_id = c.id ORDER BY d.created_at DESC LIMIT 1;`
     );
     const deal = dRes.rows[0] || {
       customer_name: 'Trần Văn Giám Đốc',
@@ -301,7 +336,7 @@ export class AppController {
       success: true,
       service: 'Tự Động Chăm Sóc & Theo Dõi Báo Giá',
       recipient: targetEmail,
-      result: res ? 'SENT_SUCCESS' : 'FAILED',
+      result: res ? 'SENT_SUCCESS_FALLBACK' : 'FAILED',
       dispatched_at: new Date().toISOString(),
     };
   }
@@ -320,6 +355,7 @@ export class AppController {
       TRUNCATE TABLE finance_invoices RESTART IDENTITY CASCADE;
       TRUNCATE TABLE daily_summaries RESTART IDENTITY CASCADE;
       TRUNCATE TABLE system_audit_logs RESTART IDENTITY CASCADE;
+      UPDATE support_agents SET active_tickets_count = 0;
     `);
     return {
       status: 'success',

@@ -268,27 +268,7 @@ export default function ApprovalPage() {
     });
 
     try {
-      // 1. Call Luồng 5 n8n Webhook (PikaPods Cloud 24/24)
-      const webhookPayload = {
-        draft_id: draft.id,
-        reviewer_email: reviewerEmail,
-        modified_subject: finalSubject,
-        modified_body: finalBody,
-        action: 'APPROVE_SEND',
-      };
-
-      try {
-        const n8nApprovalUrl = process.env.NEXT_PUBLIC_N8N_APPROVAL_URL || (API_BASE_URL.includes('localhost') ? 'http://localhost:5678/webhook/m2-flow5-approval' : 'https://berserk-quail.pikapod.net/webhook/m2-flow5-approval');
-        await fetch(n8nApprovalUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(webhookPayload),
-        });
-      } catch {
-        // n8n webhook might be asynchronous
-      }
-
-      // 2. Call NestJS backend PATCH /api/v1/drafts/:id/status
+      // Gọi NestJS Backend PATCH /api/v1/drafts/:id/status (Backend tự chuyển tiếp Luồng 5 n8n server-to-server & failover Brevo nếu n8n lỗi)
       const patchRes = await fetch(`${API_BASE_URL}/api/v1/drafts/${draft.id}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -299,6 +279,7 @@ export default function ApprovalPage() {
           proposed_body: finalBody,
           subject: finalSubject,
           html_content: finalBody,
+          trigger_n8n: true,
         }),
       });
 

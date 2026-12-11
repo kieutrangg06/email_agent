@@ -194,7 +194,7 @@ export default function CrmPage() {
         <div className="bg-white p-5 rounded-2xl border border-rose-100/60 shadow-sm">
           <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Đang Chăm Sóc (Quoted)</div>
           <div className="text-2xl font-black text-rose-600 mt-2">
-            {deals.filter((d) => d.stage === 'QUOTED').length}
+            {deals.filter((d) => d.stage === 'QUOTED' || d.stage === 'PROPOSAL').length}
           </div>
           <div className="text-xs text-slate-400 mt-1">Đang trong chu kỳ liên hệ</div>
         </div>

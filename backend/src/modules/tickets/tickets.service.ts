@@ -165,15 +165,13 @@ export class TicketsService {
          agent_email = EXCLUDED.agent_email,
          assigned_agent_id = EXCLUDED.assigned_agent_id,
          status = EXCLUDED.status
-       RETURNING *;`,
+       RETURNING *, (xmax = 0) AS is_new_ticket;`,
       [code, senderEmail, title, description, summary, category, normPriority, assignedAgentId, assignedTo, agentEmail, ticketStatus]
     );
 
-    if (agentEmail) {
-      await this.db.query(
-        'UPDATE support_agents SET active_tickets_count = active_tickets_count + 1 WHERE email = $1;',
-        [agentEmail]
-      ).catch((err) => this.logger.warn(`Could not update agent tickets count: ${err.message}`));
+    const savedTicket = res.rows[0];
+    if (savedTicket?.is_new_ticket) {
+      await this.adjustAgentWorkload(1, assignedAgentId, assignedTo, agentEmail);
     }
 
     // Tự động thêm comment phân tích ban đầu nếu có reproduce steps
@@ -188,7 +186,6 @@ export class TicketsService {
     }
 
     // Email đã được n8n Luồng 2 (Node 8 & 9) và Luồng 3 gửi độc quyền qua SMTP
-    const savedTicket = res.rows[0];
     return { status: 'created', ticket: savedTicket };
   }
 
@@ -246,18 +243,51 @@ export class TicketsService {
     return res.rows[0];
   }
 
+  private async adjustAgentWorkload(
+    delta: number,
+    agentId?: number | null,
+    agentName?: string | null,
+    agentEmail?: string | null,
+  ) {
+    try {
+      if (agentId) {
+        const r = await this.db.query(
+          'UPDATE support_agents SET active_tickets_count = GREATEST(active_tickets_count + $1, 0) WHERE id = $2 RETURNING id;',
+          [delta, agentId],
+        );
+        if (r.rowCount && r.rowCount > 0) return r.rows[0];
+      }
+      if (agentName) {
+        const r = await this.db.query(
+          'UPDATE support_agents SET active_tickets_count = GREATEST(active_tickets_count + $1, 0) WHERE full_name = $2 OR name = $2 RETURNING id;',
+          [delta, agentName],
+        );
+        if (r.rowCount && r.rowCount > 0) return r.rows[0];
+      }
+      if (agentEmail) {
+        await this.db.query(
+          `UPDATE support_agents
+           SET active_tickets_count = GREATEST(active_tickets_count + $1, 0)
+           WHERE id = (SELECT id FROM support_agents WHERE email = $2 ORDER BY active_tickets_count ASC LIMIT 1);`,
+          [delta, agentEmail],
+        );
+      }
+    } catch (err: any) {
+      this.logger.warn(`Could not adjust agent workload: ${err.message}`);
+    }
+  }
+
   async resolveTicket(code: string) {
     const res = await this.db.query(
-      "UPDATE tickets SET status = 'RESOLVED', resolved_at = NOW() WHERE ticket_code = $1 RETURNING *;",
+      "UPDATE tickets SET status = 'RESOLVED', resolved_at = NOW() WHERE ticket_code = $1 AND status <> 'RESOLVED' RETURNING *;",
       [code]
     );
-    if (res.rows.length > 0 && res.rows[0].agent_email) {
-      await this.db.query(
-        'UPDATE support_agents SET active_tickets_count = GREATEST(active_tickets_count - 1, 0) WHERE email = $1;',
-        [res.rows[0].agent_email]
-      ).catch((err) => this.logger.warn(`Could not decrement agent ticket count: ${err.message}`));
+    if (res.rows.length > 0) {
+      const t = res.rows[0];
+      await this.adjustAgentWorkload(-1, t.assigned_agent_id, t.assigned_to, t.agent_email);
+      return t;
     }
-    return res.rows[0];
+    return this.getTicketByCode(code);
   }
 
   async getAvailableAgents(category?: string) {
@@ -337,12 +367,16 @@ export class TicketsService {
     let department = data.department || data.classified_department || 'TECH';
     let category = data.category || 'Technical';
     
-    // Kiểm tra ưu tiên từ khóa: Hóa đơn -> FINANCE / P3 - Medium
+    // Kiểm tra ưu tiên từ khóa để DB stats khớp 100% với hiển thị: Hóa đơn -> FINANCE, Sự cố 504/outage -> TECH P1
     const fullText = `${subject} ${bodySnippet}`.toLowerCase();
     if (/(hóa đơn|hoa don|invoice|vat|thuế|thue|quyết toán|quyet toan|đối soát|doi soat|chứng từ|chung tu)/i.test(fullText)) {
       department = 'FINANCE';
       category = 'Finance';
       data.priority = 'P3 - Medium';
+    } else if (/(sập|sap|504|500|outage|down|sự cố|su co|khẩn cấp|khan cap|quá tải|qua tai|không thể truy cập|khong the truy cap)/i.test(fullText)) {
+      department = 'TECH';
+      category = 'Technical';
+      data.priority = 'P1 - Critical';
     }
     
     // Chuẩn hóa Priority P1 - P4 và SLA Deadline chuẩn ITIL
@@ -390,15 +424,9 @@ export class TicketsService {
     return res.rows[0];
   }
 
-  async updateAgentWorkload(agentEmail?: string, agentId?: number) {
-    const res = await this.db.query(
-      `UPDATE support_agents 
-       SET active_tickets_count = active_tickets_count + 1 
-       WHERE email = $1 OR id = $2
-       RETURNING *;`,
-      [agentEmail || '', agentId || -1],
-    );
-    return res.rows[0] || { success: true };
+  async updateAgentWorkload(agentEmail?: string, agentId?: number, agentName?: string) {
+    await this.adjustAgentWorkload(1, agentId, agentName, agentEmail);
+    return { success: true };
   }
 
   async linkDraftToTicket(ticketCode: string, draftId: number) {

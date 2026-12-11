@@ -414,7 +414,13 @@ export default function AnalyticsPage() {
   // -------------------------------------------------------------
   const chartData = React.useMemo(() => {
     const today = new Date();
-    const todayIso = today.toISOString().slice(0, 10);
+    const toVnIsoDate = (dt: Date) =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(dt);
     const days: { label: string; value: number }[] = [];
 
     // Map existing summaries by report_date
@@ -422,29 +428,22 @@ export default function AnalyticsPage() {
     summaries.forEach((s) => {
       const dateKey = s.report_date || s.summary_date;
       if (dateKey) {
-        summaryMap.set(dateKey.slice(0, 10), Number(s.total_emails_received || s.total_received || 0));
+        summaryMap.set(dateKey.slice(0, 10), Number(s.total_emails_received ?? s.total_received ?? 0));
       }
     });
 
-    // Baseline chu kỳ 7 ngày giúp biểu đồ thể hiện đúng xu hướng doanh nghiệp
-    const defaultBaselines = [28, 35, 42, 78, 38, 45];
-
-    // Build last 7 days array
+    // Build last 7 days array from real database records (no fabricated numbers)
     for (let i = 6; i >= 0; i--) {
       const d = new Date(today);
       d.setDate(d.getDate() - i);
-      const isoDate = d.toISOString().slice(0, 10);
-      const displayLabel = `${d.getDate()}/${d.getMonth() + 1}`;
+      const isoDate = toVnIsoDate(d);
+      const parts = isoDate.split('-');
+      const displayLabel = `${Number(parts[2])}/${Number(parts[1])}`;
 
-      let val = summaryMap.get(isoDate);
+      let val = summaryMap.get(isoDate) ?? 0;
 
-      if (i === 0) {
-        // Hôm nay (Day 0): Luôn ưu tiên dữ liệu tiếp nhận thực tế từ liveStats / inbound
-        const liveToday = Number(liveStats?.inbound?.total_emails_today || 0);
-        val = liveToday > 0 ? liveToday : (val !== undefined && val > 0 ? val : 5);
-      } else if (val === undefined || val === 0) {
-        // Các ngày trước: Dùng dữ liệu baseline để thể hiện khối lượng thư đến hàng ngày
-        val = defaultBaselines[6 - i] || 30;
+      if (i === 0 && liveStats?.inbound?.total_emails_today !== undefined) {
+        val = Number(liveStats.inbound.total_emails_today);
       }
 
       days.push({
@@ -514,39 +513,7 @@ export default function AnalyticsPage() {
 
   // Top 3 support agents
   const topAgents = React.useMemo(() => {
-    if (agents.length >= 3) {
-      return agents.slice(0, 3);
-    }
-    // Fallback enterprise agents if not yet seeded
-    return [
-      {
-        id: 1,
-        full_name: 'Nguyễn Văn An',
-        email: 'an.nguyen@enterprise.vn',
-        category: 'Technical',
-        resolved_count: 24,
-        active_tickets_count: 2,
-        sla_rate: 99.5,
-      },
-      {
-        id: 2,
-        full_name: 'Trần Thị Mai',
-        email: 'mai.tran@enterprise.vn',
-        category: 'Sales',
-        resolved_count: 19,
-        active_tickets_count: 1,
-        sla_rate: 98.8,
-      },
-      {
-        id: 3,
-        full_name: 'Lê Hoàng Long',
-        email: 'long.le@enterprise.vn',
-        category: 'Finance',
-        resolved_count: 15,
-        active_tickets_count: 3,
-        sla_rate: 97.9,
-      },
-    ];
+    return agents.slice(0, 3);
   }, [agents]);
 
   return (
@@ -626,12 +593,10 @@ export default function AnalyticsPage() {
           <div>
             <p className="text-[11px] font-medium text-slate-400">Tổng Email Tiếp Nhận</p>
             <p className="text-2xl font-extrabold text-slate-800">
-              {liveStats?.inbound?.total_emails_today !== undefined
-                ? liveStats.inbound.total_emails_today
-                : latest?.total_emails_received || latest?.total_received || 128}
+              {liveStats?.inbound?.total_emails_today ?? latest?.total_emails_received ?? latest?.total_received ?? 0}
             </p>
             <p className="text-[10px] text-slate-400 mt-0.5">
-              Spam chặn: {liveStats?.inbound?.spam_blocked_today ?? 12}
+              Spam chặn: {liveStats?.inbound?.spam_blocked_today ?? 0}
             </p>
           </div>
         </div>
@@ -644,9 +609,7 @@ export default function AnalyticsPage() {
           <div>
             <p className="text-[11px] font-medium text-slate-400">Tổng Vé Đã Tạo</p>
             <p className="text-2xl font-extrabold text-purple-700">
-              {liveStats?.tickets?.total_tickets !== undefined
-                ? liveStats.tickets.total_tickets
-                : latest?.total_tickets_created || (ticketsList.length > 0 ? ticketsList.length : 28)}
+              {liveStats?.tickets?.total_tickets ?? latest?.total_tickets_created ?? ticketsList.length}
             </p>
             <p className="text-[10px] text-slate-400 mt-0.5">Phân tuyến điều phối KTV</p>
           </div>
@@ -662,9 +625,9 @@ export default function AnalyticsPage() {
             <p className="text-2xl font-extrabold text-emerald-700">
               {liveStats?.tickets?.sla_compliance_rate !== undefined
                 ? `${Number(liveStats.tickets.sla_compliance_rate).toFixed(1)}%`
-                : latest?.sla_compliance_rate
+                : latest?.sla_compliance_rate !== undefined
                 ? `${Number(latest.sla_compliance_rate).toFixed(1)}%`
-                : '98.5%'}
+                : '100.0%'}
             </p>
             <p className="text-[10px] text-emerald-600 font-medium mt-0.5">Mục tiêu: &ge; 95%</p>
           </div>

@@ -514,7 +514,7 @@ export class MailService {
                         <td width="50%" style="padding: 8px;">
                           <div style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 14px; padding: 16px; text-align: center;">
                             <span style="font-size: 11px; color: #1e40af; font-weight: bold; text-transform: uppercase;">Tổng Thư Tiếp Nhận</span>
-                            <div style="font-size: 26px; font-weight: 900; color: #1d4ed8; margin: 6px 0;">${stats.total_emails || stats.total || 12}</div>
+                            <div style="font-size: 26px; font-weight: 900; color: #1d4ed8; margin: 6px 0;">${stats.total_emails ?? stats.total ?? 0}</div>
                             <span style="font-size: 11px; color: #60a5fa;">Xử lý tự động 100%</span>
                           </div>
                         </td>
@@ -523,14 +523,14 @@ export class MailService {
                         <td width="50%" style="padding: 8px;">
                           <div style="background-color: #fff1f2; border: 1px solid #fecdd3; border-radius: 14px; padding: 16px; text-align: center;">
                             <span style="font-size: 11px; color: #9f1239; font-weight: bold; text-transform: uppercase;">Sự Cố P1 Khẩn Cấp</span>
-                            <div style="font-size: 26px; font-weight: 900; color: #be123c; margin: 6px 0;">${stats.p1_count || stats.p1Count || 1}</div>
+                            <div style="font-size: 26px; font-weight: 900; color: #be123c; margin: 6px 0;">${stats.p1_count ?? stats.p1Count ?? 0}</div>
                             <span style="font-size: 11px; color: #f43f5e;">Đã điều phối KTV</span>
                           </div>
                         </td>
                         <td width="50%" style="padding: 8px;">
                           <div style="background-color: #fefce8; border: 1px solid #fef08a; border-radius: 14px; padding: 16px; text-align: center;">
                             <span style="font-size: 11px; color: #854d0e; font-weight: bold; text-transform: uppercase;">Pipeline Bán Hàng</span>
-                            <div style="font-size: 24px; font-weight: 900; color: #a16207; margin: 6px 0;">250.000.000 đ</div>
+                            <div style="font-size: 24px; font-weight: 900; color: #a16207; margin: 6px 0;">${Number(stats.pipeline_total ?? 0).toLocaleString('vi-VN')} đ</div>
                             <span style="font-size: 11px; color: #eab308;">Lead VIP tăng trưởng</span>
                           </div>
                         </td>

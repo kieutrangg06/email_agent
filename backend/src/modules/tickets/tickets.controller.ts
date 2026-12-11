@@ -129,8 +129,8 @@ export class TicketsController {
   }
 
   @Post('tickets/agents/workload')
-  async updateAgentWorkload(@Body() body: { agent_email?: string; agent_id?: number }) {
-    return this.ticketsService.updateAgentWorkload(body.agent_email, body.agent_id);
+  async updateAgentWorkload(@Body() body: { agent_email?: string; agent_id?: number; agent_name?: string; assigned_to?: string }) {
+    return this.ticketsService.updateAgentWorkload(body.agent_email, body.agent_id, body.agent_name || body.assigned_to);
   }
 
   @Patch('tickets/:code/link-draft')

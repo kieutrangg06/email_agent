@@ -140,10 +140,13 @@ export class DraftsService implements OnModuleInit {
               [draft.id]
             );
             if (draft.ticket_code) {
-              await this.db.query(
-                "UPDATE tickets SET status = 'RESOLVED', resolved_at = NOW() WHERE ticket_code = $1",
+              const tRes = await this.db.query(
+                "UPDATE tickets SET status = 'RESOLVED', resolved_at = NOW() WHERE ticket_code = $1 AND status <> 'RESOLVED' RETURNING assigned_agent_id, assigned_to, agent_email;",
                 [draft.ticket_code]
-              ).catch(() => {});
+              ).catch(() => ({ rows: [] }));
+              if (tRes.rows?.[0]) {
+                await this.decrementSingleAgentWorkload(tRes.rows[0]);
+              }
             }
             this.logger.log(`[AI Auto-Pilot Sweep] Auto-dispatched pending draft #${draft.id} (${draft.ticket_code})`);
 
@@ -457,10 +460,13 @@ export class DraftsService implements OnModuleInit {
           created.reviewed_by = 'AI_AUTONOMOUS_AGENT';
 
           if (ticketCode) {
-            await this.db.query(
-              "UPDATE tickets SET status = 'RESOLVED', resolved_at = NOW() WHERE ticket_code = $1",
+            const tRes = await this.db.query(
+              "UPDATE tickets SET status = 'RESOLVED', resolved_at = NOW() WHERE ticket_code = $1 AND status <> 'RESOLVED' RETURNING assigned_agent_id, assigned_to, agent_email;",
               [ticketCode]
-            ).catch(() => {});
+            ).catch(() => ({ rows: [] }));
+            if (tRes.rows?.[0]) {
+              await this.decrementSingleAgentWorkload(tRes.rows[0]);
+            }
           }
 
           await this.db.query(
@@ -634,28 +640,63 @@ export class DraftsService implements OnModuleInit {
 
     const updated = res.rows[0];
 
-    // Ghi nhận trạng thái: Khi duyệt thủ công (HITL), email đã được n8n Luồng 5 (Node 5) gửi qua SMTP.
-    // Tránh gửi kép (duplicate email) bằng cách không kích hoạt mailService gửi lần 2 tại đây.
-    if (updated && isSent) {
-      this.logger.log(`Draft ${updated.ticket_code} approved & updated to ${finalStatus}. Outbound dispatch managed by n8n Flow 05.`);
-    }
-
-    // Cập nhật ticket thành RESOLVED
+    // Cập nhật ticket thành RESOLVED (chỉ trừ workload 1 lần cho đúng 1 KTV phụ trách)
     if (updated && updated.ticket_code && isSent) {
       try {
         const tRes = await this.db.query(
-          "UPDATE tickets SET status = 'RESOLVED', resolved_at = NOW() WHERE ticket_code = $1 RETURNING *;",
+          "UPDATE tickets SET status = 'RESOLVED', resolved_at = NOW() WHERE ticket_code = $1 AND status <> 'RESOLVED' RETURNING *;",
           [updated.ticket_code]
         );
-        if (tRes.rows.length > 0 && tRes.rows[0].agent_email) {
-          await this.db.query(
-            'UPDATE support_agents SET active_tickets_count = GREATEST(active_tickets_count - 1, 0) WHERE email = $1;',
-            [tRes.rows[0].agent_email]
-          ).catch(() => {});
+        if (tRes.rows.length > 0) {
+          await this.decrementSingleAgentWorkload(tRes.rows[0]);
+          if (!updated.recipient_email) {
+            updated.recipient_email = tRes.rows[0].customer_email || tRes.rows[0].sender_email;
+          }
         }
       } catch (err: any) {
         this.logger.warn(`Could not resolve ticket ${updated.ticket_code}: ${err.message}`);
       }
+    }
+
+    // Gửi email server-to-server khi duyệt từ Web Frontend (tránh lỗi CORS trình duyệt và tự fallback Brevo nếu n8n lỗi)
+    if (updated && isSent && payload.trigger_n8n === true) {
+      const n8nBaseUrl =
+        process.env.N8N_BASE_URL ||
+        (process.env.DATABASE_URL?.includes('supabase')
+          ? 'https://berserk-quail.pikapod.net'
+          : 'http://localhost:5678');
+      const n8nApprovalUrl = `${n8nBaseUrl}/webhook/m2-flow5-approval`;
+      let n8nDispatched = false;
+      try {
+        const n8nRes = await fetch(n8nApprovalUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            draft_id: updated.id,
+            reviewer_email: payload.reviewed_by || 'tranngo170770@gmail.com',
+            modified_subject: updated.proposed_subject || updated.subject,
+            modified_body: updated.proposed_body || updated.html_content,
+            action: 'APPROVE_SEND',
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        const n8nData: any = await n8nRes.json().catch(() => ({}));
+        if (n8nRes.ok && !n8nData?.errorMessage) {
+          n8nDispatched = true;
+          this.logger.log(`Draft ${updated.ticket_code} dispatched via n8n Flow 05 (${n8nApprovalUrl}).`);
+        }
+      } catch (e: any) {
+        this.logger.warn(`n8n Flow 05 unreachable for draft #${id}: ${e?.message}`);
+      }
+
+      if (!n8nDispatched) {
+        this.logger.warn(`n8n Flow 05 failed for draft #${id} -> Failing over to MailService (Brevo/SMTP).`);
+        await this.mailService.sendApprovedReplyToCustomer(updated).catch((e: any) => {
+          this.logger.error(`Fallback MailService send failed for draft #${id}: ${e?.message}`);
+        });
+      }
+    } else if (updated && isSent) {
+      this.logger.log(`Draft ${updated.ticket_code} approved & updated to ${finalStatus}. Outbound dispatch managed by n8n Flow 05.`);
     }
 
     // Emit SSE event
@@ -668,6 +709,39 @@ export class DraftsService implements OnModuleInit {
     });
 
     return updated;
+  }
+
+  private async decrementSingleAgentWorkload(ticket: {
+    assigned_agent_id?: number | null;
+    assigned_to?: string | null;
+    agent_email?: string | null;
+  }) {
+    try {
+      if (ticket.assigned_agent_id) {
+        const r = await this.db.query(
+          'UPDATE support_agents SET active_tickets_count = GREATEST(active_tickets_count - 1, 0) WHERE id = $1 RETURNING id;',
+          [ticket.assigned_agent_id],
+        );
+        if (r.rowCount && r.rowCount > 0) return;
+      }
+      if (ticket.assigned_to) {
+        const r = await this.db.query(
+          'UPDATE support_agents SET active_tickets_count = GREATEST(active_tickets_count - 1, 0) WHERE full_name = $1 OR name = $1 RETURNING id;',
+          [ticket.assigned_to],
+        );
+        if (r.rowCount && r.rowCount > 0) return;
+      }
+      if (ticket.agent_email) {
+        await this.db.query(
+          `UPDATE support_agents
+           SET active_tickets_count = GREATEST(active_tickets_count - 1, 0)
+           WHERE id = (SELECT id FROM support_agents WHERE email = $1 ORDER BY active_tickets_count DESC LIMIT 1);`,
+          [ticket.agent_email],
+        );
+      }
+    } catch {
+      // Ignore workload update failure
+    }
   }
 
   async resendApprovedReply(id: number) {

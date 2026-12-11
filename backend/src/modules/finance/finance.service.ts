@@ -48,7 +48,7 @@ export class FinanceService {
       const totalAmount = Number(row.total_amount || 0);
       const calculatedTotal = subtotal + vatAmount;
       const discrepancy = Math.abs(calculatedTotal - totalAmount);
-      const isMathValid = row.math_status === 'VALIDATED' || discrepancy <= 1.0;
+      const isMathValid = discrepancy <= 1.0;
 
       return {
         id: row.id,
@@ -66,7 +66,7 @@ export class FinanceService {
         calculated_total: calculatedTotal,
         discrepancy,
         is_math_valid: isMathValid,
-        math_status: row.math_status || (isMathValid ? 'VALIDATED' : 'DISCREPANCY_FLAGGED'),
+        math_status: isMathValid ? 'VALIDATED' : 'DISCREPANCY_FLAGGED',
         status: isMathValid ? 'VALID' : 'FLAGGED_SUSPICIOUS',
         file_storage_path: row.file_storage_path || row.storage_path || row.file_path || '',
         storage_path: row.file_storage_path || row.storage_path || row.file_path || '',
@@ -97,10 +97,7 @@ export class FinanceService {
     const discrepancy = Math.abs(calculatedTotal - totalAmount);
     const isMathValid = discrepancy <= 1.0;
 
-    const mathStatus =
-      dto.mathStatus ||
-      dto.math_status ||
-      (isMathValid ? 'VALIDATED' : 'DISCREPANCY_FLAGGED');
+    const mathStatus = isMathValid ? 'VALIDATED' : 'DISCREPANCY_FLAGGED';
     const status = isMathValid ? 'VALID' : 'FLAGGED_SUSPICIOUS';
 
     const fileStoragePath =
