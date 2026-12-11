@@ -125,7 +125,9 @@ export default function TicketsPage() {
 
   useEffect(() => {
     const h = window.location.hostname;
-    if (h.includes('azure.com') || h === '20.243.67.152') {
+    if (h.includes('kieutrang.me')) {
+      setN8nHostLabel('Azure VPS n8n (n8n.kieutrang.me)');
+    } else if (h.includes('azure.com') || h === '20.243.67.152') {
       setN8nHostLabel('Azure VPS n8n (:8443)');
     } else if (h === 'localhost' || h === '127.0.0.1') {
       setN8nHostLabel('Local Docker n8n (:5678)');
@@ -418,11 +420,14 @@ export default function TicketsPage() {
           usedN8n = !data?.fallback_from_n8n && data?.action !== 'QUARANTINED';
         } catch (apiErr) {
           console.warn('Backend Inbound API unreachable, falling back directly to n8n webhook', apiErr);
+          const isCustomDomain = typeof window !== 'undefined' && window.location.hostname.includes('kieutrang.me');
           const isAzureHost = typeof window !== 'undefined' && (window.location.hostname.includes('azure.com') || window.location.hostname === '20.243.67.152');
           const isLocalHost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
           const n8nWebhookUrl =
             process.env.NEXT_PUBLIC_N8N_WEBHOOK_URL ||
-            (isAzureHost
+            (isCustomDomain
+              ? 'https://n8n.kieutrang.me/webhook/m1-flow1-ingest'
+              : isAzureHost
               ? 'https://kieutrang.japaneast.cloudapp.azure.com:8443/webhook/m1-flow1-ingest'
               : isLocalHost
               ? 'http://localhost:5678/webhook/m1-flow1-ingest'
@@ -468,14 +473,7 @@ export default function TicketsPage() {
             : data?.fallback_from_n8n
             ? `⚡ Gemini n8n đang nghẽn (503) ➜ Tự động chuyển sang [${data?.model || 'Qwen2.5'}]: [${cat} | ${pri}] (${qwenParts.join(', ') || 'Đã xử lý'})!`
             : usedN8n
-            ? `🚀 Đã xử lý qua ${
-                data?.orchestrator ||
-                (typeof window !== 'undefined' && (window.location.hostname.includes('azure.com') || window.location.hostname === '20.243.67.152')
-                  ? 'Azure VPS n8n (:8443)'
-                  : typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
-                  ? 'n8n Local (Port 5678)'
-                  : 'n8n Cloud (PikaPods)')
-              }! Đang thực thi 9 luồng DAG!`
+            ? `🚀 Đã xử lý qua ${data?.orchestrator || n8nHostLabel}! Đang thực thi 9 luồng DAG!`
             : `🤖 AI Phân Loại: [${cat}] & Ưu Tiên: [${pri}] ➜ Đã phát email thật đến các hòm thư!`,
           'success'
         );

@@ -185,8 +185,8 @@ export class AppController {
 
       const orchestratorLabel = n8nBaseUrl.includes('localhost')
         ? 'n8n Local (Port 5678)'
-        : n8nBaseUrl.includes('email_n8n_prod') || n8nBaseUrl.includes('azure.com')
-        ? 'Azure VPS n8n (:8443)'
+        : n8nBaseUrl.includes('email_n8n_prod') || n8nBaseUrl.includes('azure.com') || n8nBaseUrl.includes('kieutrang.me')
+        ? 'Azure VPS n8n (n8n.kieutrang.me)'
         : 'n8n Cloud (PikaPods)';
 
       const data: any = await n8nRes.json().catch(() => ({}));
