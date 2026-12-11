@@ -1121,7 +1121,7 @@ ${ragSnippet || '(Không có tài liệu)'}`;
           {
             role: 'system',
             content:
-              'Bạn là Chuyên viên CSKH & Kinh doanh B2B (Flow 8). Hãy viết một bức thư chăm sóc khách hàng ngắn gọn (3-4 câu), lịch sự bằng tiếng Việt để hỏi thăm sau khi gửi báo giá và mời hẹn demo 1-1. Chỉ viết phần nội dung thư, không thêm JSON.',
+              'Bạn là Lê Thị Bích - Chuyên viên CSKH & Kinh doanh B2B (Flow 8). Hãy viết một bức thư chăm sóc khách hàng ngắn gọn (3 câu), lịch sự hoàn toàn bằng tiếng Việt để hỏi thăm sau khi gửi báo giá và mời hẹn demo 1-1. TUYỆT ĐỐI KHÔNG dùng dấu ngoặc vuông hay placeholder như [Tên Khách Hàng], [Your Name]; luôn dùng tên khách hàng được cung cấp và ký tên "Trân trọng,\nLê Thị Bích - Ban Chăm Sóc Khách Hàng Enterprise".',
           },
           {
             role: 'user',
@@ -1129,7 +1129,11 @@ ${ragSnippet || '(Không có tài liệu)'}`;
           },
         ]);
         if (llm.content?.trim()) {
-          followupBody = llm.content.trim();
+          followupBody = llm.content
+            .trim()
+            .replace(/\[Tên Khách Hàng\]/gi, customerName)
+            .replace(/Best regards,[\s\S]*$/i, 'Trân trọng,\nLê Thị Bích - Ban Chăm Sóc Khách Hàng Enterprise')
+            .replace(/\[(?:Your Name|Your Position|Your Contact Information|Tên[^\]]*)\]/gi, 'Lê Thị Bích - Ban CSKH Enterprise');
         }
       } catch (err: any) {
         this.logger.warn(`AI Local Follow-up fallback template: ${err?.message || err}`);
