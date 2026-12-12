@@ -1297,8 +1297,10 @@ Trả về JSON: {"department": "TECH|SALES|FINANCE|GENERAL", "category": "Techn
     }
 
     let priority = String(ai.parsed?.priority || 'P3').toUpperCase().slice(0, 2);
-    if (!['P1', 'P2', 'P3', 'P4'].includes(priority)) {
-      priority = department === 'TECH' && /(504|500|sập|khẩn cấp|outage)/i.test(lower) ? 'P1' : department === 'SALES' ? 'P2' : 'P4';
+    if (department === 'TECH' && /(504|500|sập|sap|khẩn cấp|khan cap|outage|down|tê liệt|te liet|không thể truy cập)/i.test(lower)) {
+      priority = 'P1';
+    } else if (!['P1', 'P2', 'P3', 'P4'].includes(priority)) {
+      priority = department === 'SALES' ? 'P2' : department === 'FINANCE' ? 'P3' : 'P4';
     }
 
     const result = {

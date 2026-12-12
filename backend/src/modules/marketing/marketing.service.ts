@@ -451,11 +451,11 @@ export class MarketingService implements OnModuleInit {
              ai_timing_score, ai_audience_score, ai_evaluation_notes, guardrail_passed,
              guardrail_issues, approved_by, approved_at, created_by
            )
-           SELECT $1, 'EMAIL', $2, $3, $4, $5::jsonb, $6, $7, TRUE, 'APPROVED',
+           SELECT CAST($1 AS VARCHAR), 'EMAIL', CAST($2 AS VARCHAR), CAST($3 AS VARCHAR), CAST($4 AS TEXT), CAST($5 AS JSONB), CAST($6 AS VARCHAR), CAST($7 AS VARCHAR), TRUE, 'APPROVED',
                   96, 96, 95, 96, 'Template nghiệp vụ hệ thống được chuẩn hóa nhận diện và Guardrail.',
                   TRUE, '[]'::jsonb, 'Quản trị viên Hệ thống (admin@enterprise.vn)', NOW(), 'Hệ thống Core'
            WHERE NOT EXISTS (
-             SELECT 1 FROM marketing_templates WHERE campaign_type = $2 AND channel = 'EMAIL'
+             SELECT 1 FROM marketing_templates WHERE campaign_type = CAST($2 AS VARCHAR) AND channel = 'EMAIL'
            );`,
           [
             st.name,
