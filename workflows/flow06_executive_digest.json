@@ -66,19 +66,29 @@
     {
       "id": "f6-node-05",
       "name": "5. AI Executive Summarizer Agent",
-      "type": "@n8n/n8n-nodes-langchain.agent",
-      "typeVersion": 1.7,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
       "position": [
         1160,
         300
       ],
       "onError": "continueRegularOutput",
       "parameters": {
-        "promptType": "define",
-        "text": "={{ `Bạn là Agent 5 (AI Executive Summarizer Agent). Tổng hợp tình hình hoạt động 24h: Ngày ${$('4. Detect Incident Spike Code').first().json.summary_date}, Tổng email: ${$('4. Detect Incident Spike Code').first().json.total_emails_today}, Tổng vé: ${$('4. Detect Incident Spike Code').first().json.total_tickets}, SLA: ${$('4. Detect Incident Spike Code').first().json.sla_compliance_rate}%, Spike P1: ${$('4. Detect Incident Spike Code').first().json.is_spike_detected}. Trả về đúng JSON: {\"executive_summary\": \"string\", \"key_insights\": [\"string\"], \"action_recommendations\": [\"string\"]}` }}",
-        "options": {
-          "systemMessage": "Bạn là AI Executive Summarization Agent báo cáo trực tiếp cho Ban Giám Đốc."
-        }
+        "method": "POST",
+        "url": "http://localhost:4000/api/v1/ai/n8n/executive-digest",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('4. Detect Incident Spike Code').first().json) }}",
+        "options": {}
       }
     },
     {
@@ -238,25 +248,6 @@
         "jsonBody": "={{ JSON.stringify({\n  event_type: 'EXECUTIVE_DIGEST_COMPILED',\n  workflow_id: 'flow06_executive_digest',\n  description: 'Hoàn tất biên soạn và gửi báo cáo điều hành giám đốc hàng ngày',\n  payload_snapshot: {\n    summary_date: $('4. Detect Incident Spike Code').first().json.summary_date,\n    total_emails: $('4. Detect Incident Spike Code').first().json.total_emails_today,\n    total_tickets: $('4. Detect Incident Spike Code').first().json.total_tickets,\n    sla_compliance: $('4. Detect Incident Spike Code').first().json.sla_compliance_rate,\n    is_spike_detected: $('4. Detect Incident Spike Code').first().json.is_spike_detected,\n    compiled_at: new Date().toISOString()\n  }\n}) }}",
         "options": {}
       }
-    },
-    {
-      "id": "f6-node-05-model",
-      "name": "Google Gemini Chat Model (Agent 5)",
-      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
-      "typeVersion": 1,
-      "position": [
-        1160,
-        480
-      ],
-      "credentials": {
-        "googlePalmApi": {
-          "id": "gPALM992b8af9125",
-          "name": "Google Gemini account"
-        }
-      },
-      "parameters": {
-        "modelName": "models/gemini-2.5-flash"
-      }
     }
   ],
   "connections": {
@@ -372,17 +363,6 @@
           {
             "node": "2. Fetch Daily Inbound Volume Postgres",
             "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Google Gemini Chat Model (Agent 5)": {
-      "ai_languageModel": [
-        [
-          {
-            "node": "5. AI Executive Summarizer Agent",
-            "type": "ai_languageModel",
             "index": 0
           }
         ]

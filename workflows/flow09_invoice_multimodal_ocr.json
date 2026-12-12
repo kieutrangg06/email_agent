@@ -48,19 +48,29 @@
     {
       "id": "f9-node-04",
       "name": "4. Multimodal Invoice Vision OCR Agent",
-      "type": "@n8n/n8n-nodes-langchain.agent",
-      "typeVersion": 1.7,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
       "position": [
         920,
         300
       ],
       "onError": "continueRegularOutput",
       "parameters": {
-        "promptType": "define",
-        "text": "={{ `Bạn là Agent 10 (Multimodal Invoice Vision OCR Agent). Đọc kỹ hóa đơn sau và trích xuất NGUYÊN VĂN các con số ĐƯỢC IN TRÊN VĂN BẢN (TUYỆT ĐỐI KHÔNG TỰ Ý TÍNH TOÁN, KHÔNG SỬA SỐ TỔNG TIỀN, KHÔNG TỰ DUYỆT THANH TOÁN):\\n- invoice_number: Số hóa đơn\\n- seller_name: Tên đơn vị bán\\n- seller_tax_id: MST người bán\\n- buyer_name: Tên đơn vị mua\\n- subtotal: Tiền hàng trước thuế\\n- vat_amount: Tiền thuế VAT\\n- total_amount: Tổng tiền thanh toán NGUYÊN VĂN\\n\\nTrả về đúng JSON: {\"invoice_number\": \"string\", \"seller_name\": \"string\", \"seller_tax_id\": \"string\", \"buyer_name\": \"string\", \"subtotal\": number, \"vat_amount\": number, \"total_amount\": number}.\\nTiêu đề: ${$('3. Download & Convert File to Base64 Code').first().json.subject}\\nNội dung: ${$('3. Download & Convert File to Base64 Code').first().json.body || $('3. Download & Convert File to Base64 Code').first().json.clean_body || ''}\\nĐính kèm: ${$('3. Download & Convert File to Base64 Code').first().json.attachment_content || ''}` }}",
-        "options": {
-          "systemMessage": "Bạn là AI OCR hỗ trợ đọc dữ liệu chứng từ kế toán. AI chỉ trích xuất trung thực con số nguyên văn, mọi kiểm toán và quyết định duyệt chi do Backend Guardrails và Kế toán trưởng thực hiện."
-        }
+        "method": "POST",
+        "url": "http://localhost:4000/api/v1/ai/n8n/invoice-ocr",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  subject: $('3. Download & Convert File to Base64 Code').first().json.subject,\n  body: $('3. Download & Convert File to Base64 Code').first().json.body || $('3. Download & Convert File to Base64 Code').first().json.clean_body,\n  attachment_content: $('3. Download & Convert File to Base64 Code').first().json.attachment_content,\n  sender_name: $('3. Download & Convert File to Base64 Code').first().json.sender_name\n}) }}",
+        "options": {}
       }
     },
     {
@@ -224,25 +234,6 @@
       "parameters": {
         "jsCode": "const finalData = $('10. Archive Invoice Document Storage Code').first().json;\nreturn [{\n  json: {\n    status: finalData.guardrail_passed ? 'PENDING_ACCOUNTANT_APPROVAL' : 'BLOCKED_BY_FINANCE_GUARDRAIL',\n    invoice_number: finalData.invoice_number,\n    math_status: finalData.math_status,\n    guardrail_passed: finalData.guardrail_passed,\n    completed_at: new Date().toISOString()\n  }\n}];"
       }
-    },
-    {
-      "id": "f9-node-04-model",
-      "name": "Google Gemini Chat Model (Agent 10)",
-      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
-      "typeVersion": 1,
-      "position": [
-        920,
-        480
-      ],
-      "credentials": {
-        "googlePalmApi": {
-          "id": "gPALM992b8af9125",
-          "name": "Google Gemini account"
-        }
-      },
-      "parameters": {
-        "modelName": "models/gemini-2.5-flash"
-      }
     }
   ],
   "connections": {
@@ -369,17 +360,6 @@
           {
             "node": "12. Close Finance Ingest Cycle Code",
             "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Google Gemini Chat Model (Agent 10)": {
-      "ai_languageModel": [
-        [
-          {
-            "node": "4. Multimodal Invoice Vision OCR Agent",
-            "type": "ai_languageModel",
             "index": 0
           }
         ]

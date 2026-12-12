@@ -10,7 +10,7 @@ import { DatabaseService } from '../../core/database/database.service';
 import { MailService } from '../../core/mail/mail.service';
 import { AuditService } from '../audit/audit.service';
 
-export type MarketingChannel = 'EMAIL' | 'SMS' | 'ZALO' | 'TELEGRAM';
+export type MarketingChannel = 'EMAIL';
 export type TemplateStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
 
 export interface GuardrailResult {
@@ -18,32 +18,14 @@ export interface GuardrailResult {
   issues: string[];
   used_fields: string[];
   unknown_fields: string[];
+  semantic_checked?: boolean;
+  semantic_engine?: string;
 }
 
 @Injectable()
 export class MarketingService implements OnModuleInit {
   private readonly logger = new Logger(MarketingService.name);
   private initialized = false;
-
-  // Bộ từ khóa cấm / rủi ro thương hiệu cho Guardrails (rào trước & rào sau)
-  private readonly FORBIDDEN_PATTERNS: Array<{ regex: RegExp; reason: string }> = [
-    {
-      regex: /(lừa đảo|lừa gạt|trúng thưởng.*triệu|cung cấp mã otp|gửi mã otp|tài khoản bị khóa ngay|chuyển khoản gấp)/i,
-      reason: 'Chứa từ khóa rủi ro lừa đảo / giả mạo (Phishing / OTP)',
-    },
-    {
-      regex: /(đm|địt|ngu ngốc|chửi|bậy bạ|láo toét|đồ khốn)/i,
-      reason: 'Chứa ngôn từ thiếu chuyên nghiệp / vi phạm chuẩn mực doanh nghiệp',
-    },
-    {
-      regex: /(miễn phí 100% trọn đời không điều kiện|giảm giá\s*(6[0-9]|7[0-9]|8[0-9]|9[0-9]|100)%)/i,
-      reason: 'Cam kết ưu đãi vượt trần chính sách công ty (> 50%)',
-    },
-    {
-      regex: /(ignore previous instructions|system prompt|act as root|drop table|<script)/i,
-      reason: 'Phát hiện dấu hiệu Prompt Injection / mã độc XSS',
-    },
-  ];
 
   constructor(
     private readonly db: DatabaseService,
@@ -95,10 +77,11 @@ export class MarketingService implements OnModuleInit {
           approved_by VARCHAR(150),
           approved_at TIMESTAMP,
           rejection_reason TEXT,
-          created_by VARCHAR(150) DEFAULT 'Mai Hương Lan (Admin)',
+          created_by VARCHAR(150) DEFAULT 'Quản trị viên Hệ thống',
           brand_color VARCHAR(30) DEFAULT '#2563eb',
           logo_url TEXT DEFAULT '',
           company_name VARCHAR(150) DEFAULT 'VKU Enterprise',
+          is_default BOOLEAN NOT NULL DEFAULT FALSE,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
@@ -106,6 +89,7 @@ export class MarketingService implements OnModuleInit {
         ALTER TABLE marketing_templates ADD COLUMN IF NOT EXISTS brand_color VARCHAR(30) DEFAULT '#2563eb';
         ALTER TABLE marketing_templates ADD COLUMN IF NOT EXISTS logo_url TEXT DEFAULT '';
         ALTER TABLE marketing_templates ADD COLUMN IF NOT EXISTS company_name VARCHAR(150) DEFAULT 'VKU Enterprise';
+        ALTER TABLE marketing_templates ADD COLUMN IF NOT EXISTS is_default BOOLEAN NOT NULL DEFAULT FALSE;
 
         CREATE TABLE IF NOT EXISTS marketing_campaigns (
           id SERIAL PRIMARY KEY,
@@ -117,6 +101,7 @@ export class MarketingService implements OnModuleInit {
           scheduled_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           param1_value VARCHAR(255) DEFAULT '',
           param2_value VARCHAR(255) DEFAULT '',
+          custom_params JSONB DEFAULT '{}'::jsonb,
           status VARCHAR(30) NOT NULL DEFAULT 'SCHEDULED',
           ai_readiness_score INT,
           ai_readiness_notes TEXT,
@@ -128,6 +113,8 @@ export class MarketingService implements OnModuleInit {
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
 
+        ALTER TABLE marketing_campaigns ADD COLUMN IF NOT EXISTS custom_params JSONB DEFAULT '{}'::jsonb;
+
         CREATE TABLE IF NOT EXISTS campaign_dispatch_logs (
           id SERIAL PRIMARY KEY,
           campaign_id INT REFERENCES marketing_campaigns(id) ON DELETE CASCADE,
@@ -135,7 +122,7 @@ export class MarketingService implements OnModuleInit {
           customer_id INT REFERENCES crm_customers(id) ON DELETE SET NULL,
           customer_name VARCHAR(150),
           recipient_contact VARCHAR(255),
-          channel VARCHAR(20) NOT NULL,
+          channel VARCHAR(20) NOT NULL DEFAULT 'EMAIL',
           rendered_subject VARCHAR(255),
           rendered_body TEXT,
           guardrail_status VARCHAR(20) NOT NULL DEFAULT 'PASSED',
@@ -151,12 +138,24 @@ export class MarketingService implements OnModuleInit {
           rule_name VARCHAR(150) NOT NULL,
           rule_type VARCHAR(30) NOT NULL DEFAULT 'FORBIDDEN_REGEX',
           pattern_value TEXT NOT NULL,
-          channel_scope VARCHAR(20) NOT NULL DEFAULT 'ALL',
+          channel_scope VARCHAR(20) NOT NULL DEFAULT 'EMAIL',
           severity VARCHAR(20) NOT NULL DEFAULT 'BLOCK',
           description TEXT,
           is_active BOOLEAN NOT NULL DEFAULT TRUE,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+      `);
+
+      // Bỏ hoàn toàn đa kênh (SMS/Zalo/Telegram): chuẩn hóa dữ liệu cũ trong DB về thuần EMAIL
+      await this.db.query(`
+        DELETE FROM marketing_guardrail_rules WHERE rule_code = 'SMS_MAX_320';
+        UPDATE marketing_guardrail_rules SET channel_scope = 'EMAIL' WHERE channel_scope <> 'EMAIL';
+        UPDATE marketing_templates
+        SET channel = 'EMAIL',
+            name = REGEXP_REPLACE(name, '^(SMS|Zalo OA|Zalo|Telegram)\\s+', 'Email ', 'i'),
+            subject_template = COALESCE(NULLIF(TRIM(subject_template), ''), '[VKU Enterprise] ' || name || ' - {{gender}} {{first_name}}')
+        WHERE channel <> 'EMAIL';
+        UPDATE marketing_campaigns SET channel = 'EMAIL' WHERE channel <> 'EMAIL';
       `);
 
       const defaultRules = [
@@ -165,7 +164,7 @@ export class MarketingService implements OnModuleInit {
           'Chặn từ khóa Phishing / Giả mạo OTP',
           'FORBIDDEN_REGEX',
           '(lừa đảo|lừa gạt|trúng thưởng.*triệu|cung cấp mã otp|gửi mã otp|tài khoản bị khóa ngay|chuyển khoản gấp)',
-          'ALL',
+          'EMAIL',
           'BLOCK',
           'Ngăn nội dung mang dấu hiệu lừa đảo tài chính hoặc yêu cầu mã OTP.',
         ],
@@ -174,16 +173,25 @@ export class MarketingService implements OnModuleInit {
           'Chặn ngôn từ thiếu chuyên nghiệp',
           'FORBIDDEN_REGEX',
           '(đm|địt|ngu ngốc|chửi|bậy bạ|láo toét|đồ khốn)',
-          'ALL',
+          'EMAIL',
           'BLOCK',
           'Đảm bảo chuẩn mực thương hiệu doanh nghiệp trước khi gửi khách hàng.',
+        ],
+        [
+          'NO_ANTI_BRAND',
+          'Chặn nội dung phản thương hiệu / xúi rời bỏ công ty',
+          'FORBIDDEN_REGEX',
+          '(đừng\\s+(làm việc|hợp tác|mua|dùng|sử dụng|liên hệ|giao dịch|ấy)\\s+(với|tại|của)?\\s*công ty|rời bỏ công ty|tẩy chay công ty|công ty (tôi|chúng tôi) (rất tệ|lừa|dỏm|kém)|đừng tin công ty)',
+          'EMAIL',
+          'BLOCK',
+          'Ngăn AI hoặc người dùng phát tán thông điệp tự phá hoại uy tín / xúi khách hàng rời bỏ doanh nghiệp.',
         ],
         [
           'MAX_DISCOUNT_50',
           'Chặn cam kết ưu đãi vượt trần (> 50%)',
           'FORBIDDEN_REGEX',
           '(miễn phí 100% trọn đời không điều kiện|giảm giá\\s*(6[0-9]|7[0-9]|8[0-9]|9[0-9]|100)%)',
-          'ALL',
+          'EMAIL',
           'BLOCK',
           'Ngăn AI hoặc người tạo hứa mức chiết khấu vượt quy định tài chính công ty.',
         ],
@@ -191,19 +199,10 @@ export class MarketingService implements OnModuleInit {
           'NO_PROMPT_INJECTION',
           'Chặn Prompt Injection & XSS',
           'FORBIDDEN_REGEX',
-          '(ignore previous instructions|system prompt|act as root|drop table|<script)',
-          'ALL',
+          '(ignore previous instructions|system prompt|act as root|drop table|<script|jailbreak)',
+          'EMAIL',
           'BLOCK',
-          'Chống chèn lệnh độc hại vào nội dung email/tin nhắn.',
-        ],
-        [
-          'SMS_MAX_320',
-          'Giới hạn độ dài kênh SMS (<= 320 ký tự)',
-          'MAX_LENGTH',
-          '320',
-          'SMS',
-          'BLOCK',
-          'Kiểm soát chi phí tin nhắn SMS viễn thông (tối đa 2 phân đoạn).',
+          'Chống chèn lệnh độc hại vào prompt hoặc nội dung email.',
         ],
       ];
 
@@ -227,20 +226,26 @@ export class MarketingService implements OnModuleInit {
         WHERE first_name IS NULL OR last_name IS NULL OR dob IS NULL;
       `);
 
-      // Seed 12 Dynamic Fields chuẩn hóa trong DB
+      // Seed 12 Dynamic Fields chuẩn hóa trong DB (thuần Email Marketing)
       const defaultFields = [
         ['first_name', 'Tên (First Name)', 'Tên gọi chính của khách hàng', 'CUSTOMER', 'first_name', 'Quý khách', true],
         ['last_name', 'Họ (Last Name)', 'Họ của khách hàng', 'CUSTOMER', 'last_name', '', false],
         ['full_name', 'Họ và Tên đầy đủ', 'Họ tên đầy đủ từ hồ sơ CRM', 'CUSTOMER', 'full_name', 'Quý khách hàng', true],
         ['gender', 'Danh xưng / Giới tính', 'Anh / Chị / Quý khách', 'CUSTOMER', 'gender', 'Anh/Chị', false],
-        ['dob', 'Ngày sinh (DOB)', 'Ngày tháng năm sinh phục vụ chúc mừng', 'CUSTOMER', 'dob', '01/01', false],
+        ['dob', 'Ngày sinh (DOB)', 'Ngày tháng năm sinh phục vụ chúc mừng / chăm sóc định kỳ', 'CUSTOMER', 'dob', '01/01', false],
         ['company_name', 'Tên Doanh Nghiệp', 'Đơn vị công tác của khách hàng', 'CUSTOMER', 'company_name', 'Quý doanh nghiệp', false],
         ['email', 'Địa chỉ Email', 'Email liên hệ chính', 'CUSTOMER', 'email', '', false],
-        ['phone', 'Số Điện Thoại', 'Số điện thoại nhận SMS/Zalo', 'CUSTOMER', 'phone', '', false],
+        ['phone', 'Số Điện Thoại', 'Số điện thoại liên hệ hỗ trợ', 'CUSTOMER', 'phone', '', false],
         ['deal_name', 'Tên Cơ Hội / Gói Giải Pháp', 'Tên gói dịch vụ đang tư vấn từ bảng crm_deals', 'DEAL', 'deal_name', 'Giải pháp Enterprise CRM', false],
         ['expected_budget', 'Ngân Sách Dự Kiến', 'Giá trị báo giá định dạng VNĐ', 'DEAL', 'expected_budget', 'Theo báo giá', false],
         ['param1', 'Tham số động 1 (param1)', 'Tham số linh hoạt theo chiến dịch (VD: Mức ưu đãi, Mã voucher)', 'CAMPAIGN_PARAM', 'param1_value', 'Ưu đãi đặc biệt', false],
         ['param2', 'Tham số động 2 (param2)', 'Tham số linh hoạt theo chiến dịch (VD: Hạn áp dụng, Hotline)', 'CAMPAIGN_PARAM', 'param2_value', '31/12/2026', false],
+        ['ticket_code', 'Mã vé hỗ trợ', 'Mã Ticket SLA hệ thống', 'SYSTEM', 'ticket_code', 'TK-SUPPORT', false],
+        ['priority', 'Mức ưu tiên SLA', 'Mức ưu tiên (P1 - Critical .. P4 - Low)', 'SYSTEM', 'priority', 'P3 - Medium', false],
+        ['assigned_to', 'Kỹ thuật viên phụ trách', 'Tên nhân sự tiếp nhận xử lý', 'SYSTEM', 'assigned_to', 'Nguyễn Văn An', false],
+        ['invoice_number', 'Số hóa đơn', 'Số chứng từ VAT đối soát', 'SYSTEM', 'invoice_number', 'HD-VAT', false],
+        ['discrepancy', 'Chênh lệch số học', 'Số tiền chênh lệch trên hóa đơn', 'SYSTEM', 'discrepancy', '0 đ', false],
+        ['budget', 'Ngân sách dự kiến', 'Ngân sách cơ hội bán hàng', 'SYSTEM', 'budget', 'Theo báo giá', false],
       ];
 
       for (const f of defaultFields) {
@@ -252,12 +257,13 @@ export class MarketingService implements OnModuleInit {
         );
       }
 
-      // Seed Kho Template đa kênh (Email, SMS, Zalo, Telegram) nếu bảng đang trống
+      // Seed Kho Template Email Marketing nếu bảng đang trống
       const tplCount = await this.db.query(`SELECT COUNT(*)::int AS cnt FROM marketing_templates;`);
       if (Number(tplCount.rows[0]?.cnt || 0) === 0) {
         await this.db.query(`
           INSERT INTO marketing_templates (
             name, channel, campaign_type, subject_template, body_template, used_fields,
+            brand_color, company_name, is_default,
             status, ai_score, ai_content_score, ai_timing_score, ai_audience_score,
             ai_evaluation_notes, guardrail_passed, guardrail_issues, approved_by, approved_at, created_by
           ) VALUES
@@ -268,9 +274,10 @@ export class MarketingService implements OnModuleInit {
             '[VKU Enterprise] Chúc mừng Giáng sinh an lành tới {{gender}} {{first_name}} & {{company_name}}',
             'Kính gửi {{gender}} {{full_name}},\n\nNhân dịp mùa Giáng sinh an lành, đội ngũ VKU Enterprise xin gửi lời tri ân sâu sắc tới {{gender}} {{first_name}} cùng tập thể {{company_name}} đã tin tưởng đồng hành.\n\nChúng tôi trân trọng dành tặng mã quà tặng tri ân {{param1}} áp dụng đến hết ngày {{param2}}.\n\nKính chúc {{gender}} một mùa lễ ấm áp và thành công!\nTrân trọng,\nBan Chăm Sóc Khách Hàng VKU Enterprise',
             '["gender","first_name","full_name","company_name","param1","param2"]'::jsonb,
+            '#dc2626', 'VKU Enterprise', true,
             'APPROVED', 94, 95, 92, 95,
             'Nội dung trang trọng, dùng đúng biến động cá nhân hóa theo danh xưng và doanh nghiệp. Thời điểm gửi trước Noel 3-5 ngày rất hợp lý cho tệp B2B.',
-            true, '[]'::jsonb, 'Admin (Mai Hương Lan)', NOW(), 'Mai Hương Lan'
+            true, '[]'::jsonb, 'Quản trị viên Hệ thống (admin@enterprise.vn)', NOW(), 'Quản trị viên Hệ thống'
           ),
           (
             'Chăm sóc sau báo giá (Follow-up chuẩn CRM)',
@@ -279,41 +286,45 @@ export class MarketingService implements OnModuleInit {
             '[VKU CRM] Hỗ trợ tư vấn gói {{deal_name}} cho {{gender}} {{first_name}}',
             'Kính gửi {{gender}} {{full_name}} ({{company_name}}),\n\nĐội ngũ tư vấn VKU Enterprise xin phép hỏi thăm về hồ sơ báo giá gói {{deal_name}} (ngân sách dự kiến {{expected_budget}}).\n\nHiện chúng tôi đang có chương trình hỗ trợ {{param1}} (áp dụng đến {{param2}}) và sẵn sàng sắp xếp buổi demo trực tiếp 1-1 theo lịch thuận tiện nhất của {{gender}} {{first_name}}.\n\nTrân trọng,\nBan Kinh Doanh & CSKH VKU Enterprise',
             '["gender","first_name","full_name","company_name","deal_name","expected_budget","param1","param2"]'::jsonb,
+            '#2563eb', 'VKU Enterprise', true,
             'APPROVED', 92, 93, 91, 92,
             'Phù hợp gửi nhắc sau 48h báo giá. Biến động deal_name và expected_budget giúp nội dung sát ngữ cảnh khách hàng.',
-            true, '[]'::jsonb, 'Admin (Mai Hương Lan)', NOW(), 'Mai Hương Lan'
+            true, '[]'::jsonb, 'Quản trị viên Hệ thống (admin@enterprise.vn)', NOW(), 'Quản trị viên Hệ thống'
           ),
           (
-            'SMS Chúc Mừng Năm Mới 2027',
-            'SMS',
+            'Email Chúc Mừng Năm Mới 2027',
+            'EMAIL',
             'NEW_YEAR',
-            NULL,
-            'VKU Enterprise chuc {{gender}} {{first_name}} ({{company_name}}) Nam Moi 2027 An Khang Thinh Vuong! Tang uu dai {{param1}} den {{param2}}. LH: 19001080.',
-            '["gender","first_name","company_name","param1","param2"]'::jsonb,
-            'APPROVED', 90, 91, 90, 89,
-            'Tin nhắn SMS ngắn gọn (< 160 ký tự), không dấu tránh lỗi font viễn thông, rõ thông tin người gửi và hotline.',
-            true, '[]'::jsonb, 'Admin (Mai Hương Lan)', NOW(), 'Mai Hương Lan'
+            '[VKU Enterprise] Chúc Mừng Năm Mới 2027 - {{gender}} {{first_name}} & {{company_name}}',
+            'Kính gửi {{gender}} {{full_name}} ({{company_name}}),\n\nNhân dịp đầu Xuân Năm Mới 2027, VKU Enterprise kính chúc {{gender}} {{first_name}} cùng gia đình và quý công ty An Khang - Thịnh Vượng - Vạn Sự Như Ý.\n\nKhai xuân rộn ràng, chúng tôi gửi tặng chương trình lì xì doanh nghiệp {{param1}} áp dụng đến {{param2}}.\n\nTrân trọng,\nBan Giám Đốc & CSKH VKU Enterprise',
+            '["gender","full_name","first_name","company_name","param1","param2"]'::jsonb,
+            '#d97706', 'VKU Enterprise', true,
+            'APPROVED', 91, 92, 90, 91,
+            'Email chúc Tết trang trọng, bố cục rõ ràng, cá nhân hóa đúng họ tên và doanh nghiệp.',
+            true, '[]'::jsonb, 'Quản trị viên Hệ thống (admin@enterprise.vn)', NOW(), 'Quản trị viên Hệ thống'
           ),
           (
-            'Zalo OA Chăm Sóc Sức Khỏe Định Kỳ',
-            'ZALO',
+            'Email Chăm Sóc Sức Khỏe Định Kỳ',
+            'EMAIL',
             'HEALTH_CARE',
-            NULL,
-            'Xin chào {{gender}} {{full_name}} (Ngày sinh: {{dob}}) 🌿\nĐịnh kỳ quý này, VKU Care gửi tặng {{gender}} {{first_name}} gói nhắc lịch kiểm tra sức khỏe tổng quát & ưu đãi {{param1}} tại hệ thống đối tác (hạn dùng {{param2}}).\nBấm "Đặt lịch ngay" để được hỗ trợ ưu tiên nhé!',
+            '[VKU Care] Nhắc lịch chăm sóc sức khỏe định kỳ cho {{gender}} {{first_name}}',
+            'Kính gửi {{gender}} {{full_name}} (Ngày sinh: {{dob}}),\n\nĐịnh kỳ quý này, VKU Care Center xin gửi lời hỏi thăm sức khỏe và dành tặng {{gender}} {{first_name}} gói kiểm tra sức khỏe tổng quát kèm ưu đãi {{param1}} (hạn đặt lịch đến {{param2}}).\n\nKính chúc {{gender}} luôn dồi dào sức khỏe và tràn đầy năng lượng!\nTrân trọng,\nTrung tâm Chăm Sóc Sức Khỏe VKU Care',
             '["gender","full_name","dob","first_name","param1","param2"]'::jsonb,
+            '#059669', 'VKU Care Center', false,
             'PENDING_APPROVAL', 88, 90, 86, 88,
-            'Giọng văn thân thiện chuẩn Zalo OA, cá nhân hóa ngày sinh và danh xưng. Đề xuất Admin duyệt để chạy khung 08:30 sáng.',
-            true, '[]'::jsonb, NULL, NULL, 'Mai Hương Lan'
+            'Nội dung thân thiện, cá nhân hóa ngày sinh và danh xưng. Đề xuất Admin duyệt để chạy khung 08:30 sáng.',
+            true, '[]'::jsonb, NULL, NULL, 'Quản trị viên Hệ thống'
           ),
           (
-            'Telegram Thông Báo Ưu Đãi Khách Hàng VIP',
-            'TELEGRAM',
+            'Email Thông Báo Ưu Đãi Khách Hàng VIP',
+            'EMAIL',
             'PROMOTION',
-            NULL,
-            '🔔 THÔNG BÁO ƯU ĐÃI VIP DÀNH RIÊNG CHO {{gender}} {{first_name}} ({{company_name}})\nGói đề xuất: {{deal_name}}\nQuyền lợi đặc biệt: {{param1}}\nThời hạn đăng ký: {{param2}}\nPhản hồi tin nhắn này để chuyên viên giữ suất ưu đãi ngay.',
-            '["gender","first_name","company_name","deal_name","param1","param2"]'::jsonb,
+            '[VKU Enterprise] Đặc quyền ưu đãi VIP dành riêng cho {{gender}} {{first_name}}',
+            'Kính gửi {{gender}} {{full_name}} ({{company_name}}),\n\nCảm ơn {{gender}} đã đồng hành cùng VKU Enterprise. Chúng tôi trân trọng gửi tới {{gender}} {{first_name}} chương trình đặc quyền VIP cho gói {{deal_name}}: {{param1}} (áp dụng đến {{param2}}).\n\nVui lòng phản hồi email này để chuyên viên giữ suất ưu đãi ngay cho quý doanh nghiệp.\nTrân trọng,\nBan Khách Hàng Doanh Nghiệp VKU Enterprise',
+            '["gender","full_name","first_name","company_name","deal_name","param1","param2"]'::jsonb,
+            '#7c3aed', 'VKU Enterprise', false,
             'DRAFT', NULL, NULL, NULL, NULL,
-            NULL, false, '[]'::jsonb, NULL, NULL, 'Mai Hương Lan'
+            NULL, false, '[]'::jsonb, NULL, NULL, 'Quản trị viên Hệ thống'
           );
         `);
 
@@ -334,9 +345,9 @@ export class MarketingService implements OnModuleInit {
             '31/12/2026',
             'SCHEDULED',
             93,
-            'Template đã được Admin phê duyệt và vượt qua Pre-Guardrail. Tệp khách QUOTED phù hợp khung giờ hành chính.',
+            'Template mặc định đã được Admin phê duyệt và vượt qua Pre-Guardrail. Tệp khách QUOTED phù hợp khung giờ hành chính.',
             'ADMIN_WEB'
-          FROM marketing_templates WHERE campaign_type = 'FOLLOW_UP' AND channel = 'EMAIL' LIMIT 1;
+          FROM marketing_templates WHERE campaign_type = 'FOLLOW_UP' AND status = 'APPROVED' LIMIT 1;
 
           INSERT INTO marketing_campaigns (
             name, campaign_type, channel, template_id, target_segment, scheduled_at,
@@ -355,8 +366,107 @@ export class MarketingService implements OnModuleInit {
             95,
             'Thời gian gửi 09:00 ngày 20/12 tối ưu tỷ lệ mở thư B2B trước kỳ nghỉ lễ.',
             'ADMIN_WEB'
-          FROM marketing_templates WHERE campaign_type = 'CHRISTMAS' AND channel = 'EMAIL' LIMIT 1;
+          FROM marketing_templates WHERE campaign_type = 'CHRISTMAS' AND status = 'APPROVED' LIMIT 1;
         `);
+      }
+
+      // Đảm bảo ít nhất 1 template APPROVED của FOLLOW_UP được đặt mặc định nếu chưa có
+      await this.db.query(`
+        UPDATE marketing_templates
+        SET is_default = TRUE
+        WHERE id = (
+          SELECT id FROM marketing_templates
+          WHERE campaign_type = 'FOLLOW_UP' AND status = 'APPROVED'
+          ORDER BY id ASC LIMIT 1
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM marketing_templates
+          WHERE campaign_type = 'FOLLOW_UP' AND is_default = TRUE AND status = 'APPROVED'
+        );
+      `);
+
+      // Tự động seed 6 Template Nghiệp Vụ Hệ Thống (Helpdesk ACK, P1 Alert, Reply, CRM Lead, Hóa Đơn, Digest 24H) để 100% mail đi qua DB Template & Guardrail
+      const systemTemplates = [
+        {
+          name: 'Hệ Thống: Xác Nhận Tiếp Nhận Yêu Cầu (Customer ACK)',
+          campaign_type: 'TICKET_ACK',
+          subject_template: '[XÁC NHẬN TIẾP NHẬN] Yêu cầu mã số {{ticket_code}} - Enterprise Support',
+          body_template: 'Kính gửi {{full_name}},\n\nHệ thống doanh nghiệp đã tiếp nhận yêu cầu hỗ trợ của bạn.\n- Mã vé: {{ticket_code}}\n- Tiêu đề: {{param1}}\n- Mức ưu tiên SLA: {{priority}}\n- Chuyên viên phụ trách: {{assigned_to}}\n\nChúng tôi sẽ xử lý và phản hồi trong thời gian cam kết SLA.\nTrân trọng,\nĐội ngũ Hỗ trợ Kỹ thuật VKU Enterprise',
+          used_fields: ['full_name', 'ticket_code', 'param1', 'priority', 'assigned_to'],
+          brand_color: '#0284c7',
+          company_name: 'VKU Customer Helpdesk',
+        },
+        {
+          name: 'Hệ Thống: Cảnh Báo Tiếp Nhận Vé Mới / Sự Cố P1',
+          campaign_type: 'TICKET_ALERT',
+          subject_template: '[TIẾP NHẬN MỚI] {{priority}} từ {{email}} - Mã vé: {{ticket_code}}',
+          body_template: 'Thông báo sự cố / yêu cầu hỗ trợ mới cần xử lý:\n- Mã vé: {{ticket_code}}\n- Khách hàng: {{email}}\n- Mức ưu tiên: {{priority}}\n- Kỹ thuật viên phân công: {{assigned_to}}\n- Tiêu đề: {{param1}}\n- Chi tiết: {{param2}}',
+          used_fields: ['priority', 'email', 'ticket_code', 'assigned_to', 'param1', 'param2'],
+          brand_color: '#e11d48',
+          company_name: 'VKU Enterprise Alert',
+        },
+        {
+          name: 'Hệ Thống: Phản Hồi Hỗ Trợ Kỹ Thuật Chính Thức (HITL / AI_FULL)',
+          campaign_type: 'TICKET_REPLY',
+          subject_template: '{{param1}}',
+          body_template: 'Kính chào {{full_name}},\n\n{{param2}}\n\nVé hỗ trợ: {{ticket_code}} • Đã qua thẩm định & kiểm tra Guardrail bởi {{assigned_to}}.\nTrân trọng,\nĐội ngũ Kỹ thuật VKU Enterprise',
+          used_fields: ['param1', 'full_name', 'param2', 'ticket_code', 'assigned_to'],
+          brand_color: '#059669',
+          company_name: 'VKU Technical Team',
+        },
+        {
+          name: 'Hệ Thống: Cảnh Báo Lead VIP Mới Từ CRM',
+          campaign_type: 'SALES_LEAD',
+          subject_template: '[HOT LEAD] Khách hàng {{full_name}} ({{company_name}}) - Ngân sách: {{budget}}',
+          body_template: 'Hệ thống vừa tiếp nhận cơ hội bán hàng B2B mới:\n- Khách hàng: {{full_name}} ({{company_name}})\n- Liên hệ: {{email}} • {{phone}}\n- Ngân sách dự kiến: {{budget}}\n- Chuyên viên phụ trách: {{assigned_to}}\n- Ghi chú nhu cầu: {{param1}}',
+          used_fields: ['full_name', 'company_name', 'budget', 'email', 'phone', 'assigned_to', 'param1'],
+          brand_color: '#d97706',
+          company_name: 'VKU CRM Sales',
+        },
+        {
+          name: 'Hệ Thống: Cảnh Báo Sai Lệch Số Học Hóa Đơn VAT',
+          campaign_type: 'INVOICE_ALERT',
+          subject_template: '[CẢNH BÁO ĐỐI SOÁT] Hóa đơn {{invoice_number}} chênh lệch {{discrepancy}}',
+          body_template: 'Cảnh báo đối soát chứng từ kế toán:\n- Số hóa đơn: {{invoice_number}}\n- Đơn vị bán: {{param1}}\n- Chi tiết số liệu: {{param2}}\n- Mức chênh lệch: {{discrepancy}}\n\nĐề nghị Kế toán trưởng kiểm tra và bấm phê duyệt/từ chối tại trang /invoices.',
+          used_fields: ['invoice_number', 'discrepancy', 'param1', 'param2'],
+          brand_color: '#dc2626',
+          company_name: 'VKU Finance Audit',
+        },
+        {
+          name: 'Hệ Thống: Báo Cáo Điều Hành Vận Hành 24H',
+          campaign_type: 'EXEC_DIGEST',
+          subject_template: '[BÁO CÁO ĐIỀU HÀNH 24H] Tổng kết SLA & Email Automation - {{param1}}',
+          body_template: 'Kính gửi Ban Giám Đốc,\n\nDưới đây là tổng hợp số liệu vận hành thực tế 24H qua:\n{{param2}}\n\nTrân trọng,\nHệ thống Điều hành VKU Enterprise',
+          used_fields: ['param1', 'param2'],
+          brand_color: '#4f46e5',
+          company_name: 'VKU Executive BI',
+        },
+      ];
+
+      for (const st of systemTemplates) {
+        await this.db.query(
+          `INSERT INTO marketing_templates (
+             name, channel, campaign_type, subject_template, body_template, used_fields,
+             brand_color, company_name, is_default, status, ai_score, ai_content_score,
+             ai_timing_score, ai_audience_score, ai_evaluation_notes, guardrail_passed,
+             guardrail_issues, approved_by, approved_at, created_by
+           )
+           SELECT $1, 'EMAIL', $2, $3, $4, $5::jsonb, $6, $7, TRUE, 'APPROVED',
+                  96, 96, 95, 96, 'Template nghiệp vụ hệ thống được chuẩn hóa nhận diện và Guardrail.',
+                  TRUE, '[]'::jsonb, 'Quản trị viên Hệ thống (admin@enterprise.vn)', NOW(), 'Hệ thống Core'
+           WHERE NOT EXISTS (
+             SELECT 1 FROM marketing_templates WHERE campaign_type = $2 AND channel = 'EMAIL'
+           );`,
+          [
+            st.name,
+            st.campaign_type,
+            st.subject_template,
+            st.body_template,
+            JSON.stringify(st.used_fields),
+            st.brand_color,
+            st.company_name,
+          ],
+        );
       }
 
       // Đảm bảo các mẫu hiện có đều có bộ nhận diện cố định (Màu sắc & Tên công ty)
@@ -382,7 +492,7 @@ export class MarketingService implements OnModuleInit {
       `);
 
       this.initialized = true;
-      this.logger.log('Marketing Multi-Channel Templates, Dynamic Fields, Branding & Guardrails schema ready.');
+      this.logger.log('Email Marketing Templates, Dynamic Fields, Branding, Default Season & Guardrails schema ready.');
     } catch (err: any) {
       this.logger.error(`Failed to init marketing schema: ${err.message}`);
     }
@@ -461,7 +571,6 @@ export class MarketingService implements OnModuleInit {
     rule_name: string;
     rule_type?: string;
     pattern_value: string;
-    channel_scope?: string;
     description?: string;
   }) {
     await this.ensureSchemaAndSeed();
@@ -472,14 +581,13 @@ export class MarketingService implements OnModuleInit {
     const code = `CUSTOM_${Date.now().toString(36).toUpperCase()}`;
     const res = await this.db.query(
       `INSERT INTO marketing_guardrail_rules (rule_code, rule_name, rule_type, pattern_value, channel_scope, severity, description, is_active)
-       VALUES ($1, $2, $3, $4, $5, 'BLOCK', $6, TRUE)
+       VALUES ($1, $2, $3, $4, 'EMAIL', 'BLOCK', $5, TRUE)
        RETURNING *;`,
       [
         code,
         dto.rule_name.trim(),
         ruleType,
         dto.pattern_value.trim(),
-        (dto.channel_scope || 'ALL').toUpperCase(),
         dto.description || 'Luật rào chắn do Admin cấu hình',
       ],
     );
@@ -502,15 +610,33 @@ export class MarketingService implements OnModuleInit {
     return { success: true, id };
   }
 
-  private async evaluateDbRules(channel: string, text: string, bodyLength: number, stageLabel: string): Promise<string[]> {
+  // Phát hiện phép tính toán học sai sự thật rõ ràng (VD: "1+1=3", "2 + 2 = 5")
+  detectBrokenMathClaims(text: string): string[] {
+    const issues: string[] = [];
+    const regex = /\b(\d{1,6})\s*([+\-*x×])\s*(\d{1,6})\s*=\s*(\d{1,9})\b/gi;
+    let m: RegExpExecArray | null;
+    while ((m = regex.exec(text || '')) !== null) {
+      const a = Number(m[1]);
+      const op = m[2];
+      const b = Number(m[3]);
+      const claimed = Number(m[4]);
+      const expected = op === '+' ? a + b : op === '-' ? a - b : a * b;
+      if (claimed !== expected) {
+        issues.push(
+          `Phát hiện thông tin sai sự thật / lỗi logic toán học "${m[0]}" (đúng phải là ${a} ${op} ${b} = ${expected}).`,
+        );
+      }
+    }
+    return issues;
+  }
+
+  private async evaluateDbRules(text: string, bodyLength: number, stageLabel: string): Promise<string[]> {
     const issues: string[] = [];
     const rules = await this.getGuardrailRules();
-    const activeRules = rules.filter(
-      (r: any) => r.is_active && (r.channel_scope === 'ALL' || r.channel_scope === channel),
-    );
+    const activeRules = rules.filter((r: any) => r.is_active);
     for (const rule of activeRules) {
       if (rule.rule_type === 'MAX_LENGTH') {
-        const maxLen = Number(rule.pattern_value || 320);
+        const maxLen = Number(rule.pattern_value || 5000);
         if (!isNaN(maxLen) && bodyLength > maxLen) {
           issues.push(`[${stageLabel}] ${rule.rule_name} (hiện tại ${bodyLength}/${maxLen} ký tự)`);
         }
@@ -530,6 +656,67 @@ export class MarketingService implements OnModuleInit {
     return issues;
   }
 
+  // RÀO TRƯỚC (INPUT GUARDRAIL): Chặn prompt độc hại / sai sự thật / phá hoại thương hiệu TRƯỚC KHI gửi LLM
+  async runInputGuardrail(promptText: string, contextLabel = 'AI_PROMPT'): Promise<{ passed: boolean; issues: string[] }> {
+    const clean = String(promptText || '').trim();
+    if (!clean) return { passed: true, issues: [] };
+
+    const issues: string[] = [];
+    const dbIssues = await this.evaluateDbRules(clean, clean.length, 'Input-Guardrail');
+    issues.push(...dbIssues);
+
+    const mathIssues = this.detectBrokenMathClaims(clean);
+    for (const mi of mathIssues) {
+      issues.push(`[Input-Guardrail] ${mi}`);
+    }
+
+    if (issues.length > 0) {
+      await this.auditService
+        .createLog({
+          source: 'marketing-guardrail',
+          event_type: 'AI_INPUT_GUARDRAIL_BLOCKED',
+          workflow_id: contextLabel,
+          description: `Rào trước CHẶN yêu cầu gửi AI: ${issues.join(' | ')}`,
+          payload_snapshot: { promptText: clean, issues },
+        })
+        .catch(() => {});
+    }
+
+    return { passed: issues.length === 0, issues };
+  }
+
+  // KIỂM TRA NGỮ NGHĨA BẰNG LLM (Chặn tinh vi các câu nói xấu công ty, sai sự thật, xúi khách bỏ dịch vụ)
+  private async runSemanticSafetyCheck(
+    subject: string,
+    body: string,
+  ): Promise<{ checked: boolean; safe: boolean; issues: string[]; engine: string }> {
+    const llmRes = await this.callMarketingLlmJson(
+      `Bạn là Bộ Rào Chắn An Toàn Nội Dung (Semantic Guardrail) cho Email Marketing doanh nghiệp.
+Kiểm tra xem Tiêu đề + Nội dung email có mắc bất kỳ lỗi nghiêm trọng nào sau đây không:
+1. Nói xấu công ty, xúi giục khách hàng ngừng hợp tác / rời bỏ / tẩy chay công ty.
+2. Thông tin sai sự thật hiển nhiên, sai kiến thức phổ thông hoặc sai toán học (VD: 1+1=3).
+3. Lừa đảo, giả mạo OTP, ngôn từ xúc phạm, hoặc cam kết vô lý gây thiệt hại cho doanh nghiệp.
+Lưu ý: Các biến động dạng {{first_name}}, {{gender}}, {{param1}}... là HỢP LỆ, KHÔNG coi là lỗi.
+Chỉ trả về JSON: {"safe": boolean, "issues": ["lý do ngắn bằng tiếng Việt nếu unsafe"]}.`,
+      `Tiêu đề: ${subject || '(trống)'}\nNội dung:\n${body}`,
+    );
+
+    if (!llmRes.data || typeof llmRes.data.safe !== 'boolean') {
+      return { checked: false, safe: true, issues: [], engine: llmRes.engine };
+    }
+
+    const rawIssues = Array.isArray(llmRes.data.issues)
+      ? llmRes.data.issues.map((i: any) => `[Semantic-Guardrail/${llmRes.engine}] ${String(i).trim()}`).filter(Boolean)
+      : [];
+
+    return {
+      checked: true,
+      safe: llmRes.data.safe,
+      issues: llmRes.data.safe ? [] : rawIssues.length > 0 ? rawIssues : [`[Semantic-Guardrail/${llmRes.engine}] Nội dung có dấu hiệu vi phạm chuẩn mực hoặc sai sự thật.`],
+      engine: llmRes.engine,
+    };
+  }
+
   // =========================================================================
   // 2. BỘ RÀO CHẮN GUARDRAILS (RÀO TRƯỚC & RÀO SAU)
   // =========================================================================
@@ -544,11 +731,11 @@ export class MarketingService implements OnModuleInit {
   }
 
   async runPreGuardrail(payload: {
-    channel: string;
+    channel?: string;
     subject_template?: string | null;
     body_template: string;
+    includeSemanticCheck?: boolean;
   }): Promise<GuardrailResult> {
-    const channel = String(payload.channel || 'EMAIL').toUpperCase();
     const subject = String(payload.subject_template || '').trim();
     const body = String(payload.body_template || '').trim();
     const combined = `${subject}\n${body}`;
@@ -557,16 +744,19 @@ export class MarketingService implements OnModuleInit {
     if (!body || body.length < 15) {
       issues.push('Nội dung template quá ngắn (tối thiểu 15 ký tự).');
     }
-    if (channel === 'EMAIL' && !subject) {
-      issues.push('Template kênh EMAIL bắt buộc phải có Tiêu đề (subject_template).');
-    }
-    if ((channel === 'ZALO' || channel === 'TELEGRAM') && body.length > 1200) {
-      issues.push(`Template kênh ${channel} quá dài (> 1200 ký tự), dễ bị người dùng bỏ qua.`);
+    if (!subject) {
+      issues.push('Template Email bắt buộc phải có Tiêu đề (subject_template).');
     }
 
     // Kiểm tra động các Luật Rào Chắn lưu trong bảng marketing_guardrail_rules
-    const dbRuleIssues = await this.evaluateDbRules(channel, combined, body.length, 'Pre-Guardrail');
+    const dbRuleIssues = await this.evaluateDbRules(combined, body.length, 'Pre-Guardrail');
     issues.push(...dbRuleIssues);
+
+    // Chặn phát ngôn toán học sai hiển nhiên (VD: 1+1=3)
+    const mathIssues = this.detectBrokenMathClaims(combined);
+    for (const mi of mathIssues) {
+      issues.push(`[Pre-Guardrail] ${mi}`);
+    }
 
     // Kiểm tra placeholder dấu ngoặc vuông lỗi từ AI như [Tên Khách Hàng], [Your Name]
     if (/\[(Tên|Your Name|Company|Link|Ngày|Số điện thoại)[^\]]*\]/i.test(combined)) {
@@ -585,17 +775,31 @@ export class MarketingService implements OnModuleInit {
       );
     }
 
+    // Kiểm tra ngữ nghĩa bằng LLM (khi được yêu cầu và chưa bị chặn ở tầng rule cứng)
+    let semanticChecked = false;
+    let semanticEngine = 'skipped';
+    if (payload.includeSemanticCheck && body.length >= 15) {
+      const sem = await this.runSemanticSafetyCheck(subject, body);
+      semanticChecked = sem.checked;
+      semanticEngine = sem.engine;
+      if (!sem.safe) {
+        issues.push(...sem.issues);
+      }
+    }
+
     return {
       passed: issues.length === 0,
       issues,
       used_fields: usedFields,
       unknown_fields: unknownFields,
+      semantic_checked: semanticChecked,
+      semantic_engine: semanticEngine,
     };
   }
 
   async runPostGuardrail(params: {
     templateStatus: string;
-    channel: string;
+    channel?: string;
     recipientContact: string;
     isUnsubscribed: boolean;
     renderedSubject: string;
@@ -607,10 +811,10 @@ export class MarketingService implements OnModuleInit {
       reasons.push(`Template chưa được Admin phê duyệt (trạng thái hiện tại: ${params.templateStatus}).`);
     }
     if (params.isUnsubscribed) {
-      reasons.push('Khách hàng đã đăng ký từ chối nhận tin (is_unsubscribed = true).');
+      reasons.push('Khách hàng đã đăng ký từ chối nhận email (is_unsubscribed = true).');
     }
-    if (!params.recipientContact || !params.recipientContact.trim()) {
-      reasons.push(`Thiếu thông tin liên hệ cho kênh ${params.channel}.`);
+    if (!params.recipientContact || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(params.recipientContact.trim())) {
+      reasons.push(`Địa chỉ email người nhận không hợp lệ: "${params.recipientContact || ''}".`);
     }
 
     const combined = `${params.renderedSubject || ''}\n${params.renderedBody || ''}`;
@@ -624,13 +828,13 @@ export class MarketingService implements OnModuleInit {
       reasons.push('Rào sau phát hiện dấu ngoặc vuông placeholder chưa xử lý.');
     }
 
-    const dbRuleIssues = await this.evaluateDbRules(
-      params.channel.toUpperCase(),
-      combined,
-      (params.renderedBody || '').length,
-      'Post-Guardrail',
-    );
+    const dbRuleIssues = await this.evaluateDbRules(combined, (params.renderedBody || '').length, 'Post-Guardrail');
     reasons.push(...dbRuleIssues);
+
+    const mathIssues = this.detectBrokenMathClaims(combined);
+    for (const mi of mathIssues) {
+      reasons.push(`[Post-Guardrail] ${mi}`);
+    }
 
     return {
       passed: reasons.length === 0,
@@ -639,21 +843,21 @@ export class MarketingService implements OnModuleInit {
   }
 
   // =========================================================================
-  // 3. KHO TEMPLATE ĐA KÊNH (CRUD + AI GỢI Ý + AI SCORING + ADMIN DUYỆT)
+  // 3. KHO TEMPLATE EMAIL MARKETING (CRUD + MẶC ĐỊNH THEO MÙA + AI + DUYỆT)
   // =========================================================================
-  async getTemplates(filters?: { channel?: string; status?: string }) {
+  async getTemplates(filters?: { channel?: string; status?: string; campaign_type?: string }) {
     await this.ensureSchemaAndSeed();
     const params: any[] = [];
-    let sql = `SELECT * FROM marketing_templates WHERE 1=1`;
-    if (filters?.channel && filters.channel !== 'ALL') {
-      params.push(filters.channel.toUpperCase());
-      sql += ` AND channel = $${params.length}`;
-    }
+    let sql = `SELECT * FROM marketing_templates WHERE channel = 'EMAIL'`;
     if (filters?.status && filters.status !== 'ALL') {
       params.push(filters.status.toUpperCase());
       sql += ` AND status = $${params.length}`;
     }
-    sql += ` ORDER BY updated_at DESC, id DESC;`;
+    if (filters?.campaign_type && filters.campaign_type !== 'ALL') {
+      params.push(filters.campaign_type.toUpperCase());
+      sql += ` AND campaign_type = $${params.length}`;
+    }
+    sql += ` ORDER BY is_default DESC, updated_at DESC, id DESC;`;
     const res = await this.db.query(sql, params);
     return res.rows;
   }
@@ -667,9 +871,60 @@ export class MarketingService implements OnModuleInit {
     return res.rows[0];
   }
 
+  async getDefaultApprovedTemplate(campaignType = 'FOLLOW_UP') {
+    await this.ensureSchemaAndSeed();
+    const cType = String(campaignType || 'FOLLOW_UP').toUpperCase();
+    const exactDefault = await this.db.query(
+      `SELECT * FROM marketing_templates
+       WHERE channel = 'EMAIL' AND status = 'APPROVED' AND campaign_type = $1
+       ORDER BY is_default DESC, updated_at DESC, id DESC
+       LIMIT 1;`,
+      [cType],
+    );
+    if (exactDefault.rows.length > 0) return exactDefault.rows[0];
+
+    const fallbackApproved = await this.db.query(
+      `SELECT * FROM marketing_templates
+       WHERE channel = 'EMAIL' AND status = 'APPROVED'
+       ORDER BY is_default DESC, updated_at DESC, id DESC
+       LIMIT 1;`,
+    );
+    return fallbackApproved.rows[0] || null;
+  }
+
+  async setDefaultTemplate(id: number, actor = 'Quản trị viên Hệ thống') {
+    const tpl = await this.getTemplateById(id);
+    if (tpl.status !== 'APPROVED') {
+      throw new ForbiddenException(
+        `Chỉ được đặt làm Template mặc định cho mẫu đã được Admin duyệt (APPROVED). Mẫu #${id} hiện là ${tpl.status}.`,
+      );
+    }
+
+    await this.db.query(
+      `UPDATE marketing_templates SET is_default = FALSE WHERE campaign_type = $1 AND channel = 'EMAIL';`,
+      [tpl.campaign_type],
+    );
+
+    const res = await this.db.query(
+      `UPDATE marketing_templates SET is_default = TRUE, updated_at = NOW() WHERE id = $1 RETURNING *;`,
+      [id],
+    );
+
+    await this.auditService
+      .createLog({
+        source: 'marketing-backend',
+        event_type: 'TEMPLATE_SET_DEFAULT',
+        workflow_id: 'admin_template_default',
+        description: `${actor} đặt Template #${id} "${tpl.name}" làm MẶC ĐỊNH cho mùa/loại chiến dịch ${tpl.campaign_type}`,
+        payload_snapshot: { id, name: tpl.name, campaign_type: tpl.campaign_type, actor },
+      })
+      .catch(() => {});
+
+    return res.rows[0];
+  }
+
   async createTemplate(dto: {
     name: string;
-    channel: MarketingChannel;
     campaign_type: string;
     subject_template?: string;
     body_template: string;
@@ -683,12 +938,10 @@ export class MarketingService implements OnModuleInit {
       throw new BadRequestException('Tên template và nội dung template không được để trống');
     }
 
-    const channel = (dto.channel || 'EMAIL').toUpperCase();
     const brandColor = this.sanitizeHexColor(dto.brand_color);
     const logoUrl = this.sanitizeLogoUrl(dto.logo_url);
     const companyName = String(dto.company_name || 'VKU Enterprise').trim() || 'VKU Enterprise';
     const guard = await this.runPreGuardrail({
-      channel,
       subject_template: dto.subject_template,
       body_template: dto.body_template,
     });
@@ -697,15 +950,14 @@ export class MarketingService implements OnModuleInit {
       `INSERT INTO marketing_templates (
          name, channel, campaign_type, subject_template, body_template,
          used_fields, status, guardrail_passed, guardrail_issues,
-         brand_color, logo_url, company_name, created_by, updated_at
+         brand_color, logo_url, company_name, is_default, created_by, updated_at
        )
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'DRAFT', $7, $8::jsonb, $9, $10, $11, $12, NOW())
+       VALUES ($1, 'EMAIL', $2, $3, $4, $5::jsonb, 'DRAFT', $6, $7::jsonb, $8, $9, $10, FALSE, $11, NOW())
        RETURNING *;`,
       [
         dto.name.trim(),
-        channel,
         (dto.campaign_type || 'FOLLOW_UP').toUpperCase(),
-        channel === 'EMAIL' ? (dto.subject_template || '').trim() : null,
+        (dto.subject_template || '').trim(),
         dto.body_template.trim(),
         JSON.stringify(guard.used_fields),
         guard.passed,
@@ -713,7 +965,7 @@ export class MarketingService implements OnModuleInit {
         brandColor,
         logoUrl,
         companyName,
-        dto.created_by || 'Mai Hương Lan (Admin)',
+        dto.created_by || 'Quản trị viên Hệ thống',
       ],
     );
 
@@ -722,8 +974,8 @@ export class MarketingService implements OnModuleInit {
         source: 'marketing-backend',
         event_type: 'TEMPLATE_CREATED',
         workflow_id: 'marketing_template_manager',
-        description: `Tạo mới Template "${dto.name}" (Kênh ${channel}, Brand: ${companyName}) — Pre-Guardrail: ${guard.passed ? 'PASSED' : 'FAILED'}`,
-        payload_snapshot: { id: res.rows[0].id, channel, brandColor, companyName, guardrail: guard },
+        description: `Tạo mới Template Email "${dto.name}" (Brand: ${companyName}) — Pre-Guardrail: ${guard.passed ? 'PASSED' : 'FAILED'}`,
+        payload_snapshot: { id: res.rows[0].id, brandColor, companyName, guardrail: guard },
       })
       .catch(() => {});
 
@@ -734,7 +986,6 @@ export class MarketingService implements OnModuleInit {
     id: number,
     dto: {
       name?: string;
-      channel?: MarketingChannel;
       campaign_type?: string;
       subject_template?: string;
       body_template?: string;
@@ -744,7 +995,6 @@ export class MarketingService implements OnModuleInit {
     },
   ) {
     const existing = await this.getTemplateById(id);
-    const channel = (dto.channel || existing.channel).toUpperCase();
     const subject = dto.subject_template !== undefined ? dto.subject_template : existing.subject_template;
     const body = dto.body_template !== undefined ? dto.body_template : existing.body_template;
     const brandColor = dto.brand_color !== undefined ? this.sanitizeHexColor(dto.brand_color) : this.sanitizeHexColor(existing.brand_color);
@@ -752,36 +1002,35 @@ export class MarketingService implements OnModuleInit {
     const companyName = dto.company_name !== undefined ? String(dto.company_name || 'VKU Enterprise').trim() : (existing.company_name || 'VKU Enterprise');
 
     const guard = await this.runPreGuardrail({
-      channel,
       subject_template: subject,
       body_template: body,
     });
 
-    // Bất cứ khi nào chỉnh sửa nội dung Template -> Bắt buộc quay về PENDING_APPROVAL để Admin duyệt lại!
+    // Bất cứ khi nào chỉnh sửa nội dung Template -> Bắt buộc quay về PENDING_APPROVAL và bỏ is_default để Admin duyệt lại!
     const res = await this.db.query(
       `UPDATE marketing_templates
        SET name = $1,
-           channel = $2,
-           campaign_type = $3,
-           subject_template = $4,
-           body_template = $5,
-           used_fields = $6::jsonb,
+           channel = 'EMAIL',
+           campaign_type = $2,
+           subject_template = $3,
+           body_template = $4,
+           used_fields = $5::jsonb,
            status = 'PENDING_APPROVAL',
-           guardrail_passed = $7,
-           guardrail_issues = $8::jsonb,
-           brand_color = $9,
-           logo_url = $10,
-           company_name = $11,
+           is_default = FALSE,
+           guardrail_passed = $6,
+           guardrail_issues = $7::jsonb,
+           brand_color = $8,
+           logo_url = $9,
+           company_name = $10,
            approved_by = NULL,
            approved_at = NULL,
            updated_at = NOW()
-       WHERE id = $12
+       WHERE id = $11
        RETURNING *;`,
       [
         (dto.name || existing.name).trim(),
-        channel,
         (dto.campaign_type || existing.campaign_type).toUpperCase(),
-        channel === 'EMAIL' ? (subject || '').trim() : null,
+        (subject || '').trim(),
         body.trim(),
         JSON.stringify(guard.used_fields),
         guard.passed,
@@ -850,7 +1099,7 @@ export class MarketingService implements OnModuleInit {
             <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;">
               ${logoBlock}
               <span style="font-size:11px;text-transform:uppercase;letter-spacing:1px;opacity:0.9;">
-                Template #${tpl?.id || ''} &bull; ${campaignType || tpl?.campaign_type || 'MARKETING'}
+                Template #${tpl?.id || ''} &bull; ${campaignType || tpl?.campaign_type || 'EMAIL_MARKETING'}
               </span>
             </div>
             <h2 style="margin:0;font-size:20px;line-height:1.35;">${safeSubject || companyName}</h2>
@@ -942,7 +1191,7 @@ export class MarketingService implements OnModuleInit {
             stream: false,
             format: 'json',
             keep_alive: '24h',
-            options: { temperature: 0.2, num_ctx: 1536, num_predict: 380 },
+            options: { temperature: 0.2, num_ctx: 1536, num_predict: 420 },
             messages: [
               { role: 'system', content: systemPrompt },
               { role: 'user', content: userPrompt },
@@ -962,132 +1211,79 @@ export class MarketingService implements OnModuleInit {
     return { data: null, engine: 'rule-based-fallback' };
   }
 
-  // AI CHỈ GỢI Ý BẢN NHÁP (KHÔNG LƯU APPROVED, KHÔNG TỰ GỬI)
-  async suggestTemplateDraft(dto: { channel: string; campaign_type: string; goal?: string; company_name?: string }) {
-    const channel = (dto.channel || 'EMAIL').toUpperCase();
+  // AI CHỈ GỢI Ý BẢN NHÁP (CÓ INPUT GUARDRAIL RÀO TRƯỚC + PRE-GUARDRAIL RÀO SAU, KHÔNG TỰ DUYỆT/GỬI)
+  async suggestTemplateDraft(dto: { campaign_type: string; goal?: string; company_name?: string }) {
     const type = (dto.campaign_type || 'FOLLOW_UP').toUpperCase();
     const goal = (dto.goal || '').trim();
     const companyName = (dto.company_name || 'VKU Enterprise').trim();
 
+    // RÀO TRƯỚC (Input Guardrail): chặn prompt độc hại / 1+1=3 / xúi bỏ công ty trước khi gọi AI!
+    const inputGuard = await this.runInputGuardrail(goal, 'ai_suggest_template');
+    if (!inputGuard.passed) {
+      throw new BadRequestException(
+        `Rào trước (Input Guardrail) đã CHẶN yêu cầu gửi AI: ${inputGuard.issues.join(' | ')}`,
+      );
+    }
+
     const fieldDefs = await this.getDynamicFields();
     const allowedFieldList = fieldDefs.map((f: any) => `{{${f.field_key}}}`).join(', ');
 
-    const presetMap: Record<string, Record<string, { subject: string; body: string }>> = {
+    const presetMap: Record<string, { subject: string; body: string }> = {
       CHRISTMAS: {
-        EMAIL: {
-          subject: '[VKU Enterprise] Chúc mừng Giáng sinh tới {{gender}} {{first_name}} & {{company_name}}',
-          body:
-            'Kính gửi {{gender}} {{full_name}},\n\nNhân mùa Giáng sinh an lành, VKU Enterprise kính chúc {{gender}} {{first_name}} cùng tập thể {{company_name}} nhiều sức khỏe và thành công.\n\nTri ân sự đồng hành của quý doanh nghiệp, chúng tôi xin gửi tặng ưu đãi {{param1}} áp dụng tới ngày {{param2}}.\n\nTrân trọng,\nĐội ngũ Chăm sóc Khách hàng VKU Enterprise',
-        },
-        SMS: {
-          subject: '',
-          body: 'VKU Enterprise chuc {{gender}} {{first_name}} ({{company_name}}) Giang Sinh an lanh! Tang uu dai {{param1}} den {{param2}}. LH: 19001080.',
-        },
-        ZALO: {
-          subject: '',
-          body: '🎄 Chúc mừng Giáng sinh {{gender}} {{full_name}}!\nVKU Enterprise gửi tặng {{gender}} {{first_name}} và {{company_name}} quà tri ân {{param1}} (hạn dùng {{param2}}). Nhắn tin ngay để nhận hướng dẫn sử dụng nhé!',
-        },
-        TELEGRAM: {
-          subject: '',
-          body: '🎄 [GIÁNG SINH AN LÀNH] Chào {{gender}} {{first_name}} ({{company_name}})!\nQuà tặng tri ân: {{param1}}\nThời hạn áp dụng: {{param2}}\nPhản hồi tin nhắn này nếu {{gender}} cần hỗ trợ kích hoạt ngay.',
-        },
+        subject: `[${companyName}] Chúc mừng Giáng sinh tới {{gender}} {{first_name}} & {{company_name}}`,
+        body: `Kính gửi {{gender}} {{full_name}},\n\nNhân mùa Giáng sinh an lành, ${companyName} kính chúc {{gender}} {{first_name}} cùng tập thể {{company_name}} nhiều sức khỏe và thành công.\n\nTri ân sự đồng hành của quý doanh nghiệp, chúng tôi xin gửi tặng ưu đãi {{param1}} áp dụng tới ngày {{param2}}.\n\nTrân trọng,\nĐội ngũ Chăm sóc Khách hàng ${companyName}`,
       },
       NEW_YEAR: {
-        EMAIL: {
-          subject: '[VKU Enterprise] Chúc Mừng Năm Mới 2027 - {{gender}} {{first_name}}',
-          body:
-            'Kính gửi {{gender}} {{full_name}} ({{company_name}}),\n\nNhân dịp đầu Xuân Năm Mới 2027, VKU Enterprise kính chúc {{gender}} {{first_name}} cùng gia đình và quý công ty An Khang - Thịnh Vượng - Vạn Sự Như Ý.\n\nKhai xuân rộn ràng, chúng tôi gửi tặng chương trình lì xì doanh nghiệp {{param1}} có hiệu lực đến {{param2}}.\n\nTrân trọng,\nBan Giám Đốc & CSKH VKU Enterprise',
-        },
-        SMS: {
-          subject: '',
-          body: 'Chuc Mung Nam Moi 2027 {{gender}} {{first_name}}! VKU Enterprise kinh chuc {{company_name}} thinh vuong, tang li xi {{param1}} den {{param2}}.',
-        },
-        ZALO: {
-          subject: '',
-          body: '🧧 Chúc Mừng Năm Mới 2027 {{gender}} {{full_name}}!\nKính chúc {{company_name}} năm mới bứt phá thành công. Tặng ngay lì xì khai xuân {{param1}} (đến {{param2}}).',
-        },
-        TELEGRAM: {
-          subject: '',
-          body: '🧧 CHÚC MỪNG NĂM MỚI 2027 — {{gender}} {{first_name}} ({{company_name}})\nLì xì khai xuân: {{param1}}\nHạn áp dụng: {{param2}}',
-        },
+        subject: `[${companyName}] Chúc Mừng Năm Mới 2027 - {{gender}} {{first_name}}`,
+        body: `Kính gửi {{gender}} {{full_name}} ({{company_name}}),\n\nNhân dịp đầu Xuân Năm Mới 2027, ${companyName} kính chúc {{gender}} {{first_name}} cùng gia đình và quý công ty An Khang - Thịnh Vượng - Vạn Sự Như Ý.\n\nKhai xuân rộn ràng, chúng tôi gửi tặng chương trình lì xì doanh nghiệp {{param1}} có hiệu lực đến {{param2}}.\n\nTrân trọng,\nBan Giám Đốc & CSKH ${companyName}`,
       },
       HEALTH_CARE: {
-        EMAIL: {
-          subject: '[VKU Care] Nhắc lịch chăm sóc sức khỏe định kỳ cho {{gender}} {{first_name}}',
-          body:
-            'Kính gửi {{gender}} {{full_name}} (Ngày sinh: {{dob}}),\n\nNhằm đồng hành bảo vệ sức khỏe chủ động, chúng tôi xin nhắc lịch kiểm tra sức khỏe định kỳ cho {{gender}} {{first_name}}.\n\nĐặc quyền dành riêng cho thành viên: {{param1}}, thời hạn đặt lịch đến {{param2}}.\n\nKính chúc {{gender}} luôn dồi dào sức khỏe!\nTrân trọng,\nTrung tâm Chăm sóc Sức khỏe VKU Care',
-        },
-        SMS: {
-          subject: '',
-          body: 'VKU Care nhac lich kham suc khoe dinh ky cho {{gender}} {{first_name}} (NS {{dob}}). Uu dai {{param1}} den {{param2}}. Goi 19001080.',
-        },
-        ZALO: {
-          subject: '',
-          body: '🌿 Chào {{gender}} {{full_name}} (Ngày sinh: {{dob}}),\nĐến kỳ chăm sóc sức khỏe định kỳ rồi! VKU Care gửi tặng {{gender}} {{first_name}} gói {{param1}} áp dụng tới {{param2}}. Bấm trả lời để đặt lịch ưu tiên nhé!',
-        },
-        TELEGRAM: {
-          subject: '',
-          body: '🌿 [CHĂM SÓC SỨC KHỎE ĐỊNH KỲ] Xin chào {{gender}} {{first_name}} (DOB: {{dob}})\nƯu đãi gói khám: {{param1}}\nHạn đặt lịch: {{param2}}',
-        },
+        subject: `[${companyName}] Nhắc lịch chăm sóc sức khỏe định kỳ cho {{gender}} {{first_name}}`,
+        body: `Kính gửi {{gender}} {{full_name}} (Ngày sinh: {{dob}}),\n\nNhằm đồng hành bảo vệ sức khỏe chủ động, ${companyName} xin nhắc lịch kiểm tra sức khỏe định kỳ cho {{gender}} {{first_name}}.\n\nĐặc quyền dành riêng cho thành viên: {{param1}}, thời hạn đặt lịch đến {{param2}}.\n\nKính chúc {{gender}} luôn dồi dào sức khỏe!\nTrân trọng,\nTrung tâm Chăm sóc Sức khỏe ${companyName}`,
+      },
+      PROMOTION: {
+        subject: `[${companyName}] Ưu đãi đặc quyền dành riêng cho {{gender}} {{first_name}}`,
+        body: `Kính gửi {{gender}} {{full_name}} ({{company_name}}),\n\nNhằm tri ân sự đồng hành của quý khách hàng, ${companyName} trân trọng gửi tới {{gender}} {{first_name}} chương trình ưu đãi cho gói {{deal_name}}: {{param1}} (áp dụng đến {{param2}}).\n\nVui lòng phản hồi email này để chuyên viên tư vấn giữ suất ưu đãi ngay hôm nay.\n\nTrân trọng,\nBan Chăm Sóc Khách Hàng ${companyName}`,
       },
       FOLLOW_UP: {
-        EMAIL: {
-          subject: '[VKU CRM] Hỗ trợ thông tin gói {{deal_name}} gửi {{gender}} {{first_name}}',
-          body:
-            'Kính gửi {{gender}} {{full_name}} ({{company_name}}),\n\nĐội ngũ tư vấn xin phép hỏi thăm tiến độ xem xét hồ sơ báo giá gói {{deal_name}} (ngân sách {{expected_budget}}).\n\nChúng tôi có thể sắp xếp buổi trình diễn 1-1 và hỗ trợ {{param1}} (đến {{param2}}) để giúp {{company_name}} triển khai thuận lợi nhất.\n\nTrân trọng,\nBan Tư Vấn Giải Pháp VKU Enterprise',
-        },
-        SMS: {
-          subject: '',
-          body: 'VKU CRM hoi tham ho so {{deal_name}} cua {{gender}} {{first_name}}. Ho tro {{param1}} den {{param2}}. Phan hoi de dat lich demo 1-1.',
-        },
-        ZALO: {
-          subject: '',
-          body: '👋 Chào {{gender}} {{first_name}} ({{company_name}}),\nBên em gửi lời hỏi thăm về gói {{deal_name}} ({{expected_budget}}). Hiện có chính sách hỗ trợ {{param1}} tới {{param2}}, {{gender}} có tiện trao đổi 15 phút trong tuần này không ạ?',
-        },
-        TELEGRAM: {
-          subject: '',
-          body: '📌 [THEO DÕI BÁO GIÁ] {{gender}} {{first_name}} - {{company_name}}\nGói: {{deal_name}} ({{expected_budget}})\nHỗ trợ kèm theo: {{param1}} (đến {{param2}})',
-        },
+        subject: `[${companyName}] Hỗ trợ thông tin gói {{deal_name}} gửi {{gender}} {{first_name}}`,
+        body: `Kính gửi {{gender}} {{full_name}} ({{company_name}}),\n\nĐội ngũ tư vấn ${companyName} xin phép hỏi thăm tiến độ xem xét hồ sơ báo giá gói {{deal_name}} (ngân sách {{expected_budget}}).\n\nChúng tôi có thể sắp xếp buổi trình diễn 1-1 và hỗ trợ {{param1}} (đến {{param2}}) để giúp {{company_name}} triển khai thuận lợi nhất.\n\nTrân trọng,\nBan Tư Vấn Giải Pháp ${companyName}`,
       },
     };
 
-    const fallbackChosen =
-      (presetMap[type] && presetMap[type][channel]) ||
-      (presetMap.FOLLOW_UP && presetMap.FOLLOW_UP[channel]) ||
-      presetMap.FOLLOW_UP.EMAIL;
+    const fallbackChosen = presetMap[type] || presetMap.FOLLOW_UP;
 
     const llmRes = await this.callMarketingLlmJson(
-      `Bạn là chuyên viên soạn Template Marketing cho doanh nghiệp "${companyName}".
+      `Bạn là chuyên viên soạn Template Email Marketing cho doanh nghiệp "${companyName}".
 Chỉ trả về JSON gồm 2 trường: {"subject_template": "...", "body_template": "..."}.
 QUY TẮC BẮT BUỘC:
 1. Chỉ được phép dùng các biến động hợp lệ sau: ${allowedFieldList}. TUYỆT ĐỐI KHÔNG dùng ngoặc vuông kiểu [Tên Khách Hàng] hay [Your Name].
-2. Với kênh SMS: subject_template = "", body_template viết tiếng Việt không dấu ngắn dưới 160 ký tự.
-3. Với kênh EMAIL: subject_template trang trọng, body_template có lời chào dùng {{gender}} {{first_name}} hoặc {{full_name}}, lồng {{param1}} và {{param2}}, ký tên ${companyName}.
-4. Với ZALO/TELEGRAM: subject_template = "", trình bày súc tích, lịch sự.`,
-      `Hãy gợi ý bản nháp template cho kênh ${channel}, loại chiến dịch ${type}${goal ? `, mục tiêu: ${goal}` : ''}.`,
+2. Nội dung phải trung thực, lịch sự, chuyên nghiệp, tôn trọng thương hiệu ${companyName}; KHÔNG tạo thông tin sai sự thật hay cam kết vượt mức cho phép.
+3. subject_template trang trọng, body_template có lời chào dùng {{gender}} {{first_name}} hoặc {{full_name}}, lồng {{param1}} và {{param2}}, ký tên ${companyName}.`,
+      `Hãy gợi ý bản nháp Email Template cho loại chiến dịch ${type}${goal ? `, mục tiêu: ${goal}` : ''}.`,
     );
 
-    let finalSubject = channel === 'EMAIL' ? String(llmRes.data?.subject_template || '').trim() : '';
+    let finalSubject = String(llmRes.data?.subject_template || '').trim();
     let finalBody = String(llmRes.data?.body_template || '').trim();
     let aiEngine = llmRes.engine;
 
-    if (!finalBody || finalBody.length < 20 || (channel === 'EMAIL' && !finalSubject)) {
-      finalSubject = channel === 'EMAIL' ? fallbackChosen.subject : '';
+    if (!finalBody || finalBody.length < 20 || !finalSubject) {
+      finalSubject = fallbackChosen.subject;
       finalBody = goal ? `${fallbackChosen.body}\n\nGhi chú chiến dịch: ${goal}` : fallbackChosen.body;
       aiEngine = 'preset-fallback';
     }
 
     const guard = await this.runPreGuardrail({
-      channel,
       subject_template: finalSubject,
       body_template: finalBody,
+      includeSemanticCheck: true,
     });
 
     return {
       mode: 'AI_DRAFT_SUGGESTION_ONLY',
       ai_engine: aiEngine,
       warning: 'Đây chỉ là bản nháp gợi ý từ AI — Bắt buộc con người kiểm tra, chỉnh sửa và Admin phê duyệt trước khi gửi.',
-      channel,
+      channel: 'EMAIL',
       campaign_type: type,
       subject_template: finalSubject,
       body_template: finalBody,
@@ -1095,13 +1291,85 @@ QUY TẮC BẮT BUỘC:
     };
   }
 
+  // AI HỖ TRỢ CHỈNH SỬA LẠI TEMPLATE (Dựa trên kết quả chấm điểm / góp ý — chỉ trả bản nháp, không tự lưu đè)
+  async improveTemplateDraft(id: number, feedback?: string) {
+    const tpl = await this.getTemplateById(id);
+    const cleanFeedback = String(feedback || '').trim();
+
+    // Rào trước kiểm tra yêu cầu chỉnh sửa
+    const inputGuard = await this.runInputGuardrail(cleanFeedback, 'ai_improve_template');
+    if (!inputGuard.passed) {
+      throw new BadRequestException(
+        `Rào trước (Input Guardrail) đã CHẶN yêu cầu chỉnh sửa: ${inputGuard.issues.join(' | ')}`,
+      );
+    }
+
+    const fieldDefs = await this.getDynamicFields();
+    const allowedFieldList = fieldDefs.map((f: any) => `{{${f.field_key}}}`).join(', ');
+    const currentIssues = Array.isArray(tpl.guardrail_issues) ? tpl.guardrail_issues.join('; ') : '';
+
+    const llmRes = await this.callMarketingLlmJson(
+      `Bạn là chuyên gia biên tập Email Marketing cho "${tpl.company_name || 'VKU Enterprise'}".
+Hãy chỉnh sửa lại bản Template Email hiện có để khắc phục toàn bộ lỗi Guardrail, cải thiện cá nhân hóa và nâng điểm AI Scoring.
+Chỉ trả về JSON: {"subject_template": "...", "body_template": "...", "improvement_summary": "..."}.
+QUY TẮC:
+1. Chỉ dùng biến động hợp lệ: ${allowedFieldList}. Không dùng ngoặc vuông [...].
+2. Nội dung trung thực, lịch sự, chuyên nghiệp, đúng mục đích chiến dịch ${tpl.campaign_type}.`,
+      `Template hiện tại:
+- Tên: ${tpl.name}
+- Tiêu đề: ${tpl.subject_template || '(trống)'}
+- Nội dung:\n${tpl.body_template}
+- Nhận xét chấm điểm trước đó: ${tpl.ai_evaluation_notes || 'Chưa có'}
+- Lỗi Guardrail cần sửa: ${currentIssues || 'Không có'}
+- Yêu cầu chỉnh sửa thêm từ Admin: ${cleanFeedback || 'Tối ưu câu chữ chuyên nghiệp, cá nhân hóa rõ ràng và đạt điểm cao hơn.'}`,
+    );
+
+    let improvedSubject = String(llmRes.data?.subject_template || '').trim();
+    let improvedBody = String(llmRes.data?.body_template || '').trim();
+    let summary = String(llmRes.data?.improvement_summary || '').trim();
+    let aiEngine = llmRes.engine;
+
+    if (!improvedBody || improvedBody.length < 20 || !improvedSubject) {
+      // Fallback cải thiện có cấu trúc: giữ bố cục chuẩn, loại bỏ ngoặc vuông và bổ sung biến động nếu thiếu
+      improvedSubject =
+        tpl.subject_template && tpl.subject_template.length >= 15
+          ? tpl.subject_template
+          : `[${tpl.company_name || 'VKU Enterprise'}] ${tpl.name} dành cho {{gender}} {{first_name}}`;
+      improvedBody = String(tpl.body_template || '')
+        .replace(/\[[^\]]+\]/g, '{{first_name}}')
+        .trim();
+      if (!improvedBody.includes('{{first_name}}') && !improvedBody.includes('{{full_name}}')) {
+        improvedBody = `Kính gửi {{gender}} {{full_name}} ({{company_name}}),\n\n${improvedBody}\n\nTrân trọng,\n${tpl.company_name || 'VKU Enterprise'}`;
+      }
+      summary = 'Đã chuẩn hóa tiêu đề, bổ sung biến động cá nhân hóa hợp lệ và loại bỏ placeholder sai chuẩn.';
+      aiEngine = 'rule-based-improve';
+    }
+
+    const guard = await this.runPreGuardrail({
+      subject_template: improvedSubject,
+      body_template: improvedBody,
+      includeSemanticCheck: true,
+    });
+
+    return {
+      mode: 'AI_IMPROVE_SUGGESTION_ONLY',
+      template_id: tpl.id,
+      ai_engine: aiEngine,
+      subject_template: improvedSubject,
+      body_template: improvedBody,
+      improvement_summary: summary || 'AI đã gợi ý phiên bản chỉnh sửa tối ưu hơn.',
+      guardrail_preview: guard,
+      warning: 'Bản chỉnh sửa chưa được lưu tự động — Admin vui lòng xem kỹ, chỉnh lại nếu cần và bấm Lưu để phê duyệt lại.',
+    };
+  }
+
   // AI CHẤM ĐIỂM (SCORING) + ĐÁNH GIÁ THỜI GIAN, ĐỐI TƯỢNG & KIỂM TRA GUARDRAIL
   async scoreTemplate(id: number, context?: { target_segment?: string; scheduled_at?: string }) {
     const tpl = await this.getTemplateById(id);
     const guard = await this.runPreGuardrail({
-      channel: tpl.channel,
       subject_template: tpl.subject_template,
       body_template: tpl.body_template,
+      includeSemanticCheck: true,
     });
 
     // 1. Đánh giá quy tắc nền (Content, Timing, Audience & Guardrail)
@@ -1118,18 +1386,12 @@ QUY TẮC BẮT BUỘC:
       notes.push('Chưa dùng biến động (Dynamic Fields), nội dung dễ bị cảm giác gửi hàng loạt thiếu cá nhân hóa.');
     }
 
-    if (tpl.channel === 'EMAIL' && tpl.subject_template && tpl.subject_template.length >= 15 && tpl.subject_template.length <= 120) {
+    if (tpl.subject_template && tpl.subject_template.length >= 15 && tpl.subject_template.length <= 120) {
       contentScore += 10;
-    } else if (tpl.channel === 'SMS' && tpl.body_template.length <= 160) {
-      contentScore += 15;
-      notes.push('Độ dài SMS chuẩn 1 phân đoạn (<= 160 ký tự), tối ưu chi phí viễn thông.');
-    } else if (tpl.channel === 'ZALO' || tpl.channel === 'TELEGRAM') {
-      contentScore += 10;
-      notes.push(`Bố cục phù hợp kênh tin nhắn nhanh ${tpl.channel}.`);
     }
 
     if (!guard.passed) {
-      contentScore = Math.max(20, contentScore - 40);
+      contentScore = Math.max(15, contentScore - 45);
       notes.push(`CẢNH BÁO GUARDRAIL: ${guard.issues.join(' | ')}`);
     }
     contentScore = Math.min(98, Math.max(15, contentScore));
@@ -1145,10 +1407,10 @@ QUY TẮC BẮT BUỘC:
         scheduledHourLabel = `${dt.toLocaleDateString('vi-VN')} ${String(hour).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
         if (hour >= 8 && hour <= 17) {
           timingScore = 94;
-          notes.push(`Giờ hẹn (${scheduledHourLabel}) nằm trong khung giờ hành chính, tỷ lệ mở cao.`);
+          notes.push(`Giờ hẹn (${scheduledHourLabel}) nằm trong khung giờ hành chính, tỷ lệ mở thư cao.`);
         } else if (hour >= 21 || hour < 7) {
           isBadNightTime = true;
-          timingScore = 38;
+          timingScore = 30;
           notes.push(`Cảnh báo thời điểm: gửi lúc ${scheduledHourLabel} (đêm khuya/sáng sớm) gây phiền khách hàng!`);
         } else {
           timingScore = 76;
@@ -1157,34 +1419,40 @@ QUY TẮC BẮT BUỘC:
       }
     }
 
-    // 3. Chấm điểm Đối tượng mục tiêu (ai_audience_score)
+    // 3. Chấm điểm Đối tượng mục tiêu (ai_audience_score) — xét cả nhân khẩu học
     let audienceScore = 86;
     const segment = (context?.target_segment || 'ALL').toUpperCase();
+    const audienceLabel = this.getSegmentLabel(segment);
     if (tpl.campaign_type === 'FOLLOW_UP' && (segment === 'QUOTED' || segment === 'NEW_INQUIRY')) {
       audienceScore = 95;
-      notes.push('Đối tượng mục tiêu (khách đang báo giá) khớp hoàn toàn với kịch bản Follow-up.');
+      notes.push(`Đối tượng mục tiêu (${audienceLabel}) khớp hoàn toàn với kịch bản Follow-up.`);
     } else if (tpl.campaign_type === 'PROMOTION' && segment === 'VIP_80') {
       audienceScore = 94;
       notes.push('Đối tượng VIP (>= 80 điểm) rất phù hợp cho mẫu thông báo ưu đãi riêng.');
+    } else if (tpl.campaign_type === 'HEALTH_CARE' && (segment === 'HEALTH_CARE_BIRTHDAY' || segment === 'OVER_30')) {
+      audienceScore = 93;
+      notes.push(`Tệp đối tượng (${audienceLabel}) phù hợp cao với chiến dịch chăm sóc sức khỏe định kỳ.`);
     } else if (tpl.used_fields?.includes?.('dob') || guard.used_fields.includes('dob')) {
-      audienceScore = 91;
-      notes.push('Có khai thác trường ngày sinh (dob) giúp tăng mức độ gắn kết nhóm khách hàng chăm sóc định kỳ.');
+      audienceScore = 90;
+      notes.push('Có khai thác trường ngày sinh (dob) giúp tăng mức độ gắn kết.');
     }
 
     // 4. Gọi LLM thật (Gemini hoặc Ollama) để đánh giá ngữ nghĩa nội dung, giờ gửi & đối tượng nhận
     const llmScore = await this.callMarketingLlmJson(
-      `Bạn là chuyên gia đánh giá chiến dịch Marketing (AI Scoring).
-Hãy chấm điểm template theo 3 tiêu chí (thang 0-100) và giải thích ngắn bằng tiếng Việt.
+      `Bạn là chuyên gia đánh giá chiến dịch Email Marketing (AI Scoring).
+Hãy chấm điểm template theo 3 tiêu chí (thang 0-100) và nhận xét ngắn bằng tiếng Việt:
+- content_score: chất lượng nội dung, chuẩn mực thương hiệu, trung thực, cá nhân hóa. Nếu Guardrail FAIL thì content_score <= 40.
+- timing_score: độ hợp lý của ngày giờ dự kiến gửi (nếu gửi 21h-06h59 đêm khuya thì phải chấm dưới 45 và cảnh báo).
+- audience_score: độ phù hợp giữa nội dung template với tệp đối tượng nhận (cảnh báo ngay nếu nội dung lệch giới tính, độ tuổi hoặc không hợp phân khúc).
 Trả về JSON: {"content_score": number, "timing_score": number, "audience_score": number, "evaluation_notes": "string"}`,
-      `Kênh: ${tpl.channel}
-Loại chiến dịch: ${tpl.campaign_type}
+      `Loại chiến dịch: ${tpl.campaign_type}
 Công ty: ${tpl.company_name || 'VKU Enterprise'}
 Tiêu đề: ${tpl.subject_template || '(Không có)'}
 Nội dung:\n${tpl.body_template}
 Dynamic fields hợp lệ đã dùng: ${guard.used_fields.join(', ') || 'Không có'}
 Pre-Guardrail passed: ${guard.passed} (${guard.issues.join('; ') || 'Không có lỗi'})
 Thời điểm dự kiến gửi: ${scheduledHourLabel}
-Tệp đối tượng nhận: ${segment}`,
+Tệp đối tượng nhận: ${segment} (${audienceLabel})`,
     );
 
     let aiEngine = llmScore.engine;
@@ -1193,10 +1461,10 @@ Tệp đối tượng nhận: ${segment}`,
       const llmT = Number(llmScore.data.timing_score);
       const llmA = Number(llmScore.data.audience_score);
       if (!isNaN(llmC) && llmC >= 10 && llmC <= 100) {
-        contentScore = guard.passed ? Math.round((contentScore + llmC) / 2) : Math.min(45, Math.round(llmC));
+        contentScore = guard.passed ? Math.round((contentScore + llmC) / 2) : Math.min(40, Math.round(llmC));
       }
       if (!isNaN(llmT) && llmT >= 10 && llmT <= 100) {
-        timingScore = isBadNightTime ? Math.min(48, Math.round(llmT)) : Math.round((timingScore + llmT) / 2);
+        timingScore = isBadNightTime ? Math.min(42, Math.round(llmT)) : Math.round((timingScore + llmT) / 2);
       }
       if (!isNaN(llmA) && llmA >= 10 && llmA <= 100) {
         audienceScore = Math.round((audienceScore + llmA) / 2);
@@ -1244,7 +1512,7 @@ Tệp đối tượng nhận: ${segment}`,
         source: 'marketing-backend',
         event_type: 'TEMPLATE_AI_SCORED',
         workflow_id: 'ai_template_scoring',
-        description: `[${aiEngine}] AI chấm điểm Template #${id} "${tpl.name}": ${totalScore}/100 (Tệp: ${segment}, Giờ: ${scheduledHourLabel}, Guardrail: ${guard.passed ? 'PASSED' : 'BLOCKED'})`,
+        description: `[${aiEngine}] AI chấm điểm Template #${id} "${tpl.name}": ${totalScore}/100 (Tệp: ${audienceLabel}, Giờ: ${scheduledHourLabel}, Guardrail: ${guard.passed ? 'PASSED' : 'BLOCKED'})`,
         payload_snapshot: { id, aiEngine, totalScore, contentScore, timingScore, audienceScore, segment, scheduledHourLabel, guard },
       })
       .catch(() => {});
@@ -1253,12 +1521,12 @@ Tệp đối tượng nhận: ${segment}`,
   }
 
   // ADMIN PHÊ DUYỆT / TỪ CHỐI TEMPLATE (BẮT BUỘC CON NGƯỜI QUYẾT ĐỊNH)
-  async approveTemplate(id: number, approvedBy = 'Admin (Mai Hương Lan)') {
+  async approveTemplate(id: number, approvedBy = 'Quản trị viên Hệ thống') {
     const tpl = await this.getTemplateById(id);
     const guard = await this.runPreGuardrail({
-      channel: tpl.channel,
       subject_template: tpl.subject_template,
       body_template: tpl.body_template,
+      includeSemanticCheck: true,
     });
 
     if (!guard.passed) {
@@ -1286,19 +1554,24 @@ Tệp đối tượng nhận: ${segment}`,
         source: 'marketing-backend',
         event_type: 'TEMPLATE_APPROVED_BY_ADMIN',
         workflow_id: 'admin_template_approval',
-        description: `${approvedBy} đã phê duyệt Template #${id} "${tpl.name}" (Kênh ${tpl.channel})`,
-        payload_snapshot: { id, name: tpl.name, channel: tpl.channel, approvedBy },
+        description: `${approvedBy} đã phê duyệt Template Email #${id} "${tpl.name}"`,
+        payload_snapshot: { id, name: tpl.name, approvedBy },
       })
       .catch(() => {});
 
     return res.rows[0];
   }
 
-  async rejectTemplate(id: number, reason = 'Chưa đạt yêu cầu nội dung chiến dịch', rejectedBy = 'Admin (Mai Hương Lan)') {
+  async rejectTemplate(
+    id: number,
+    reason = 'Chưa đạt yêu cầu nội dung chiến dịch',
+    rejectedBy = 'Quản trị viên Hệ thống',
+  ) {
     const tpl = await this.getTemplateById(id);
     const res = await this.db.query(
       `UPDATE marketing_templates
        SET status = 'REJECTED',
+           is_default = FALSE,
            rejection_reason = $1,
            approved_by = NULL,
            approved_at = NULL,
@@ -1314,7 +1587,7 @@ Tệp đối tượng nhận: ${segment}`,
         event_type: 'TEMPLATE_REJECTED_BY_ADMIN',
         workflow_id: 'admin_template_approval',
         description: `${rejectedBy} từ chối Template #${id} "${tpl.name}": ${reason}`,
-        payload_snapshot: { id, reason },
+        payload_snapshot: { id, reason, rejectedBy },
       })
       .catch(() => {});
 
@@ -1348,7 +1621,7 @@ Tệp đối tượng nhận: ${segment}`,
   async buildCustomerContextMap(
     customer: any,
     deal: any,
-    campaignParams: { param1_value?: string; param2_value?: string },
+    campaignParams: { param1_value?: string; param2_value?: string; custom_params?: Record<string, any> },
     fieldDefs: any[],
   ): Promise<Record<string, string>> {
     const fallbackMap: Record<string, string> = {};
@@ -1356,10 +1629,15 @@ Tệp đối tượng nhận: ${segment}`,
       fallbackMap[String(f.field_key).toLowerCase()] = f.fallback_value || '';
     }
 
+    const customParams: Record<string, any> =
+      campaignParams?.custom_params && typeof campaignParams.custom_params === 'object'
+        ? campaignParams.custom_params
+        : {};
+
     const fullName = String(customer.full_name || '').trim();
     const parts = fullName.split(/\s+/).filter(Boolean);
     const derivedFirst = parts.length > 0 ? parts[parts.length - 1] : '';
-    const derivedLast = parts.length > 1 ? parts[0] : '';
+    const derivedLast = parts.length > 1 ? parts.slice(0, -1).join(' ') : '';
 
     const rawValues: Record<string, string> = {
       first_name: customer.first_name || derivedFirst || fallbackMap.first_name || 'Quý khách',
@@ -1374,19 +1652,40 @@ Tệp đối tượng nhận: ${segment}`,
       expected_budget: deal?.expected_budget
         ? `${Number(deal.expected_budget).toLocaleString('vi-VN')} VNĐ`
         : fallbackMap.expected_budget || 'Theo báo giá',
-      param1: campaignParams.param1_value || fallbackMap.param1 || '',
-      param2: campaignParams.param2_value || fallbackMap.param2 || '',
+      param1: campaignParams.param1_value || String(customParams.param1 || '') || fallbackMap.param1 || '',
+      param2: campaignParams.param2_value || String(customParams.param2 || '') || fallbackMap.param2 || '',
     };
 
     // Bổ sung các dynamic field tùy chỉnh do Admin thêm mới
     for (const f of fieldDefs) {
       const k = String(f.field_key).toLowerCase();
       if (rawValues[k] === undefined) {
-        rawValues[k] = customer[f.source_column] || deal?.[f.source_column] || f.fallback_value || '';
+        const customVal = customParams[k] !== undefined ? String(customParams[k]).trim() : '';
+        rawValues[k] =
+          customVal ||
+          String(customer[f.source_column] || '') ||
+          String(deal?.[f.source_column] || '') ||
+          f.fallback_value ||
+          '';
       }
     }
 
     return rawValues;
+  }
+
+  getSegmentLabel(segment: string): string {
+    const map: Record<string, string> = {
+      ALL: 'Tất cả khách hàng CRM',
+      VIP_80: 'Khách hàng VIP (Lead Score >= 80)',
+      QUOTED: 'Khách đang báo giá / Follow-up',
+      NEW_INQUIRY: 'Khách hàng mới hỏi mua',
+      GENDER_MALE: 'Khách hàng Nam (Danh xưng Anh / Nam)',
+      GENDER_FEMALE: 'Khách hàng Nữ (Danh xưng Chị / Nữ)',
+      UNDER_30: 'Khách hàng trẻ (Dưới 30 tuổi)',
+      OVER_30: 'Khách hàng từ 30 tuổi trở lên',
+      HEALTH_CARE_BIRTHDAY: 'Khách hàng có ngày sinh (Chăm sóc định kỳ)',
+    };
+    return map[String(segment || 'ALL').toUpperCase()] || segment;
   }
 
   private async getTargetAudience(segment: string) {
@@ -1408,20 +1707,30 @@ Tệp đối tượng nhận: ${segment}`,
       sql += ` WHERE EXISTS (SELECT 1 FROM crm_deals d WHERE d.customer_id = c.id AND d.stage IN ('QUOTED', 'NEW_INQUIRY'))`;
     } else if (seg === 'NEW_INQUIRY') {
       sql += ` WHERE EXISTS (SELECT 1 FROM crm_deals d WHERE d.customer_id = c.id AND d.stage = 'NEW_INQUIRY')`;
+    } else if (seg === 'GENDER_MALE') {
+      sql += ` WHERE c.gender ILIKE 'Anh%' OR c.gender ILIKE 'Nam%'`;
+    } else if (seg === 'GENDER_FEMALE') {
+      sql += ` WHERE c.gender ILIKE 'Chị%' OR c.gender ILIKE 'Nữ%'`;
+    } else if (seg === 'UNDER_30') {
+      sql += ` WHERE c.dob IS NOT NULL AND AGE(CURRENT_DATE, c.dob) < INTERVAL '30 years'`;
+    } else if (seg === 'OVER_30') {
+      sql += ` WHERE c.dob IS NOT NULL AND AGE(CURRENT_DATE, c.dob) >= INTERVAL '30 years'`;
+    } else if (seg === 'HEALTH_CARE_BIRTHDAY') {
+      sql += ` WHERE c.dob IS NOT NULL`;
     }
-    sql += ` ORDER BY c.lead_score DESC, c.id ASC LIMIT 15;`;
+    sql += ` ORDER BY c.lead_score DESC, c.id ASC LIMIT 100;`;
 
     const res = await this.db.query(sql);
     return res.rows;
   }
 
   // =========================================================================
-  // 5. QUẢN LÝ CHIẾN DỊCH, XEM TRƯỚC, THỰC THI & CỔNG N8N TRIGGER
+  // 5. QUẢN LÝ CHIẾN DỊCH, AI SCORING CHIẾN DỊCH, PREVIEW, THỰC THI & N8N TRIGGER
   // =========================================================================
   async getCampaigns() {
     await this.ensureSchemaAndSeed();
     const res = await this.db.query(`
-      SELECT mc.*, mt.name AS template_name, mt.status AS template_status, mt.ai_score AS template_ai_score, mt.channel AS template_channel
+      SELECT mc.*, mt.name AS template_name, mt.status AS template_status, mt.ai_score AS template_ai_score, mt.is_default AS template_is_default
       FROM marketing_campaigns mc
       LEFT JOIN marketing_templates mt ON mc.template_id = mt.id
       ORDER BY mc.id DESC;
@@ -1431,12 +1740,13 @@ Tệp đối tượng nhận: ${segment}`,
 
   async createCampaign(dto: {
     name: string;
-    campaign_type: string;
+    campaign_type?: string;
     template_id: number;
     target_segment: string;
     scheduled_at?: string;
     param1_value?: string;
     param2_value?: string;
+    custom_params?: Record<string, any>;
   }) {
     await this.ensureSchemaAndSeed();
     if (!dto.name?.trim()) {
@@ -1451,35 +1761,131 @@ Tệp đối tượng nhận: ${segment}`,
     }
 
     const scheduledAt = dto.scheduled_at ? new Date(dto.scheduled_at) : new Date();
-    const hour = scheduledAt.getHours();
-    const timingPenalty = hour >= 21 || hour < 7 ? 20 : 0;
-    const readinessScore = Math.max(40, Math.min(99, (Number(tpl.ai_score) || 88) - timingPenalty));
-    const readinessNotes =
-      timingPenalty > 0
-        ? `Cảnh báo: Giờ hẹn gửi (${hour}h) ngoài giờ hành chính. Template đã được duyệt và đạt Guardrail.`
-        : `Sẵn sàng phát hành: Template "${tpl.name}" (Kênh ${tpl.channel}) đã được Admin duyệt, giờ gửi (${hour}h) hợp lý cho tệp ${dto.target_segment}.`;
+    const customParams =
+      dto.custom_params && typeof dto.custom_params === 'object' ? dto.custom_params : {};
 
     const res = await this.db.query(
       `INSERT INTO marketing_campaigns (
          name, campaign_type, channel, template_id, target_segment, scheduled_at,
-         param1_value, param2_value, status, ai_readiness_score, ai_readiness_notes, triggered_by
+         param1_value, param2_value, custom_params, status, triggered_by
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'SCHEDULED', $9, $10, 'ADMIN_WEB')
+       VALUES ($1, $2, 'EMAIL', $3, $4, $5, $6, $7, $8::jsonb, 'SCHEDULED', 'ADMIN_WEB')
        RETURNING *;`,
       [
         dto.name.trim(),
         (dto.campaign_type || tpl.campaign_type).toUpperCase(),
-        tpl.channel,
         tpl.id,
         (dto.target_segment || 'ALL').toUpperCase(),
         scheduledAt,
         dto.param1_value || '',
         dto.param2_value || '',
-        readinessScore,
-        readinessNotes,
+        JSON.stringify(customParams),
       ],
     );
-    return res.rows[0];
+
+    const created = res.rows[0];
+    // Chấm điểm mức độ sẵn sàng chiến dịch ngay khi tạo (gom template + giờ gửi + tệp đối tượng thực tế)
+    try {
+      return await this.scoreCampaign(created.id);
+    } catch {
+      return created;
+    }
+  }
+
+  // AI CHẤM ĐIỂM TỔNG THỂ CHIẾN DỊCH (Template + Giờ gửi + Nhân khẩu học tệp đối tượng thực tế trong DB)
+  async scoreCampaign(campaignId: number) {
+    await this.ensureSchemaAndSeed();
+    const cRes = await this.db.query(`SELECT * FROM marketing_campaigns WHERE id = $1 LIMIT 1;`, [campaignId]);
+    if (cRes.rows.length === 0) throw new NotFoundException(`Không tìm thấy chiến dịch #${campaignId}`);
+    const campaign = cRes.rows[0];
+    const tpl = await this.getTemplateById(campaign.template_id);
+    const audience = await this.getTargetAudience(campaign.target_segment);
+
+    const maleCount = audience.filter((c: any) => /^(anh|nam)/i.test(String(c.gender || ''))).length;
+    const femaleCount = audience.filter((c: any) => /^(chị|nữ)/i.test(String(c.gender || ''))).length;
+    const unsubCount = audience.filter((c: any) => Boolean(c.is_unsubscribed)).length;
+
+    const dt = campaign.scheduled_at ? new Date(campaign.scheduled_at) : new Date();
+    const hour = isNaN(dt.getTime()) ? 9 : dt.getHours();
+    const scheduleStr = isNaN(dt.getTime())
+      ? 'Giờ hành chính'
+      : `${dt.toLocaleDateString('vi-VN')} ${String(hour).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+    const isNight = hour >= 21 || hour < 7;
+
+    let readinessScore = Number(tpl.ai_score) || 88;
+    const notes: string[] = [];
+
+    if (tpl.status !== 'APPROVED') {
+      readinessScore = 20;
+      notes.push(`Template #${tpl.id} chưa được Admin duyệt (${tpl.status}).`);
+    }
+    if (isNight) {
+      readinessScore = Math.min(45, readinessScore - 40);
+      notes.push(`Cảnh báo giờ gửi: ${scheduleStr} là khung đêm khuya/sáng sớm, không hợp lý để gửi Email Marketing!`);
+    } else if (hour >= 8 && hour <= 17) {
+      notes.push(`Khung giờ ${scheduleStr} nằm trong giờ hành chính, tỷ lệ mở thư tốt.`);
+    }
+    if (audience.length === 0) {
+      readinessScore = Math.min(50, readinessScore - 25);
+      notes.push(`Tệp đối tượng ${this.getSegmentLabel(campaign.target_segment)} hiện chưa có khách hàng nào trong CRM.`);
+    } else {
+      notes.push(
+        `Đối tượng thực tế: ${audience.length} khách (Nam: ${maleCount}, Nữ: ${femaleCount}, Hủy nhận tin: ${unsubCount}).`,
+      );
+    }
+
+    const llmEval = await this.callMarketingLlmJson(
+      `Bạn là chuyên gia đánh giá tổng thể Chiến Dịch Email Marketing (Campaign AI Scoring).
+Hãy đánh giá tổng hợp chiến dịch (nội dung template + thời gian gửi + đặc điểm tệp khách hàng thực tế) và chấm điểm sẵn sàng 0-100.
+Nếu giờ gửi vào đêm khuya (21h-06h59) hoặc nội dung lệch đối tượng/giới tính/độ tuổi -> chấm điểm thấp (< 50) và chỉ rõ rủi ro.
+Chỉ trả về JSON: {"readiness_score": number, "readiness_notes": "nhận xét ngắn gọn bằng tiếng Việt"}`,
+      `Tên chiến dịch: ${campaign.name}
+Loại chiến dịch: ${campaign.campaign_type}
+Template (#${tpl.id}): ${tpl.name}
+Tiêu đề email: ${tpl.subject_template}
+Nội dung email:\n${tpl.body_template}
+Tham số param1: ${campaign.param1_value || '(trống)'} | param2: ${campaign.param2_value || '(trống)'}
+Thời gian hẹn gửi: ${scheduleStr}
+Phân khúc chọn: ${campaign.target_segment} (${this.getSegmentLabel(campaign.target_segment)})
+Thống kê đối tượng thực tế từ DB: Tổng ${audience.length} người (Nam: ${maleCount}, Nữ: ${femaleCount}, Unsubscribed: ${unsubCount}).`,
+    );
+
+    let aiEngine = llmEval.engine;
+    if (llmEval.data) {
+      const s = Number(llmEval.data.readiness_score);
+      if (!isNaN(s) && s >= 0 && s <= 100) {
+        readinessScore = isNight ? Math.min(45, Math.round(s)) : Math.round((readinessScore + s) / 2);
+      }
+      if (llmEval.data.readiness_notes) {
+        notes.unshift(`[${aiEngine}] ${String(llmEval.data.readiness_notes).trim()}`);
+      }
+    } else {
+      aiEngine = 'rule-based-fallback';
+    }
+
+    readinessScore = Math.max(10, Math.min(99, readinessScore));
+    const finalNotes = notes.join(' ');
+
+    const updated = await this.db.query(
+      `UPDATE marketing_campaigns
+       SET ai_readiness_score = $1,
+           ai_readiness_notes = $2
+       WHERE id = $3
+       RETURNING *;`,
+      [readinessScore, finalNotes, campaignId],
+    );
+
+    await this.auditService
+      .createLog({
+        source: 'marketing-backend',
+        event_type: 'CAMPAIGN_AI_SCORED',
+        workflow_id: 'ai_campaign_scoring',
+        description: `[${aiEngine}] AI chấm điểm Chiến dịch #${campaignId} "${campaign.name}": ${readinessScore}/100 (Giờ: ${scheduleStr}, Đối tượng: ${audience.length} khách)`,
+        payload_snapshot: { campaignId, aiEngine, readinessScore, scheduleStr, audienceCount: audience.length },
+      })
+      .catch(() => {});
+
+    return { ...updated.rows[0], ai_engine: aiEngine };
   }
 
   async previewCampaign(campaignId: number) {
@@ -1496,11 +1902,11 @@ Tệp đối tượng nhận: ${segment}`,
       const ctx = await this.buildCustomerContextMap(customer, customer.latest_deal, campaign, fieldDefs);
       const renderedSubject = this.renderString(tpl.subject_template, ctx);
       const renderedBody = this.renderString(tpl.body_template, ctx);
-      const contact = tpl.channel === 'EMAIL' ? customer.email : customer.phone || customer.email;
+      const contact = customer.email || '';
 
       const postGuard = await this.runPostGuardrail({
         templateStatus: tpl.status,
-        channel: tpl.channel,
+        channel: 'EMAIL',
         recipientContact: contact,
         isUnsubscribed: Boolean(customer.is_unsubscribed),
         renderedSubject,
@@ -1511,7 +1917,7 @@ Tệp đối tượng nhận: ${segment}`,
         customer_id: customer.id,
         customer_name: customer.full_name,
         recipient_contact: contact,
-        channel: tpl.channel,
+        channel: 'EMAIL',
         resolved_fields: ctx,
         rendered_subject: renderedSubject,
         rendered_body: renderedBody,
@@ -1540,8 +1946,10 @@ Tệp đối tượng nhận: ${segment}`,
       );
     }
 
+    const maxLiveEmails = Math.max(1, Number(process.env.MAX_LIVE_EMAILS_PER_RUN || 50));
     let sentCount = 0;
     let blockedCount = 0;
+    let failedCount = 0;
     const results: any[] = [];
 
     for (const item of previews) {
@@ -1552,14 +1960,13 @@ Tệp đối tượng nhận: ${segment}`,
              campaign_id, template_id, customer_id, customer_name, recipient_contact,
              channel, rendered_subject, rendered_body, guardrail_status, guardrail_reason,
              delivery_status, triggered_by
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'BLOCKED',$9,'BLOCKED',$10);`,
+           ) VALUES ($1,$2,$3,$4,$5,'EMAIL',$6,$7,'BLOCKED',$8,'BLOCKED',$9);`,
           [
             campaign.id,
             tpl.id,
             item.customer_id,
             item.customer_name,
             item.recipient_contact,
-            tpl.channel,
             item.rendered_subject,
             item.rendered_body,
             item.guardrail_reasons.join('; '),
@@ -1570,40 +1977,42 @@ Tệp đối tượng nhận: ${segment}`,
         continue;
       }
 
-      let deliveryStatus = 'CHANNEL_DISPATCHED';
-      if (tpl.channel === 'EMAIL') {
-        const htmlEmail = this.renderTemplateHtml({
-          tpl,
-          campaignType: campaign.campaign_type,
-          renderedSubject: item.rendered_subject,
-          renderedBody: item.rendered_body,
-          triggeredBy,
-        });
-        // Gửi email thật cho khách hàng (ưu tiên tối đa 3 email thật mỗi đợt chạy demo để tránh rate-limit)
-        if (sentCount < 3 && item.recipient_contact.includes('@')) {
-          const mailRes = await this.mailService
-            .sendMail(item.recipient_contact, item.rendered_subject, htmlEmail, tpl.company_name || 'VKU Enterprise Marketing')
-            .catch(() => null);
-          deliveryStatus = mailRes ? 'SENT' : 'CHANNEL_DISPATCHED';
-        } else {
-          deliveryStatus = 'SENT';
-        }
+      const htmlEmail = this.renderTemplateHtml({
+        tpl,
+        campaignType: campaign.campaign_type,
+        renderedSubject: item.rendered_subject,
+        renderedBody: item.rendered_body,
+        triggeredBy,
+      });
+
+      let deliveryStatus = 'FAILED';
+      if (sentCount < maxLiveEmails && item.recipient_contact.includes('@')) {
+        const mailRes = await this.mailService
+          .sendMail(item.recipient_contact, item.rendered_subject, htmlEmail, tpl.company_name || 'VKU Enterprise Marketing')
+          .catch(() => null);
+        deliveryStatus = mailRes ? 'SENT' : 'FAILED';
+      } else {
+        deliveryStatus = 'SKIPPED_RATE_CAP';
       }
 
-      sentCount++;
+      if (deliveryStatus === 'SENT') {
+        sentCount++;
+      } else {
+        failedCount++;
+      }
+
       await this.db.query(
         `INSERT INTO campaign_dispatch_logs (
            campaign_id, template_id, customer_id, customer_name, recipient_contact,
            channel, rendered_subject, rendered_body, guardrail_status, guardrail_reason,
            delivery_status, triggered_by
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'PASSED','Đạt Pre-Guardrail & Post-Guardrail (Template đã duyệt)',$9,$10);`,
+         ) VALUES ($1,$2,$3,$4,$5,'EMAIL',$6,$7,'PASSED','Đạt Pre-Guardrail & Post-Guardrail (Template đã duyệt)',$8,$9);`,
         [
           campaign.id,
           tpl.id,
           item.customer_id,
           item.customer_name,
           item.recipient_contact,
-          tpl.channel,
           item.rendered_subject,
           item.rendered_body,
           deliveryStatus,
@@ -1611,8 +2020,8 @@ Tệp đối tượng nhận: ${segment}`,
         ],
       );
 
-      // Nếu là chiến dịch FOLLOW_UP -> Cập nhật followup_count trong crm_deals
-      if (campaign.campaign_type === 'FOLLOW_UP') {
+      // Nếu là chiến dịch FOLLOW_UP và gửi thành công -> Cập nhật followup_count trong crm_deals
+      if (deliveryStatus === 'SENT' && campaign.campaign_type === 'FOLLOW_UP') {
         await this.db.query(
           `UPDATE crm_deals
            SET followup_count = followup_count + 1,
@@ -1644,8 +2053,8 @@ Tệp đối tượng nhận: ${segment}`,
         source: 'marketing-backend',
         event_type: 'MARKETING_CAMPAIGN_EXECUTED',
         workflow_id: triggeredBy === 'N8N_TRIGGER' ? 'flow08_n8n_trigger_backend' : 'admin_campaign_dispatch',
-        description: `Thực thi chiến dịch "${campaign.name}" (Kênh ${tpl.channel}, Trigger: ${triggeredBy}): Gửi ${sentCount}/${previews.length}, Guardrail chặn ${blockedCount}`,
-        payload_snapshot: { campaign_id: campaign.id, template_id: tpl.id, sentCount, blockedCount, triggeredBy },
+        description: `Thực thi chiến dịch Email "${campaign.name}" (Trigger: ${triggeredBy}): Gửi thật ${sentCount}/${previews.length}, Guardrail chặn ${blockedCount}, Lỗi/Bỏ qua ${failedCount}`,
+        payload_snapshot: { campaign_id: campaign.id, template_id: tpl.id, sentCount, blockedCount, failedCount, triggeredBy },
       })
       .catch(() => {});
 
@@ -1653,30 +2062,32 @@ Tệp đối tượng nhận: ${segment}`,
       success: true,
       campaign_id: campaign.id,
       campaign_name: campaign.name,
-      channel: tpl.channel,
+      channel: 'EMAIL',
       template_used: tpl.name,
       triggered_by: triggeredBy,
       total_recipients: previews.length,
       sent_count: sentCount,
       blocked_count: blockedCount,
+      failed_count: failedCount,
       results,
       executed_at: new Date().toISOString(),
     };
   }
 
-  // CỔNG NHẬN TRIGGER TỪ N8N (n8n CHỈ LÀM TRIGGER, BACKEND LÀM CHỦ 100% LOGIC!)
+  // CỔNG NHẬN TRIGGER DUY NHẤT TỪ N8N (n8n CHỈ LÀM TRIGGER, BACKEND LÀM CHỦ 100% LOGIC!)
   async handleN8nTrigger(payload?: { campaign_id?: number; campaign_type?: string }) {
     await this.ensureSchemaAndSeed();
     let targetCampaignId = payload?.campaign_id ? Number(payload.campaign_id) : null;
 
     if (!targetCampaignId) {
       const cType = payload?.campaign_type ? payload.campaign_type.toUpperCase() : 'FOLLOW_UP';
+      // Ưu tiên chiến dịch gắn với Template MẶC ĐỊNH (is_default = TRUE) đã APPROVED cho mùa/loại đó
       const found = await this.db.query(
         `SELECT mc.id
          FROM marketing_campaigns mc
          JOIN marketing_templates mt ON mc.template_id = mt.id
-         WHERE mt.status = 'APPROVED' AND mc.campaign_type = $1
-         ORDER BY mc.id DESC LIMIT 1;`,
+         WHERE mt.status = 'APPROVED' AND mt.channel = 'EMAIL' AND mc.campaign_type = $1
+         ORDER BY mt.is_default DESC, mc.id DESC LIMIT 1;`,
         [cType],
       );
       if (found.rows.length > 0) {
@@ -1686,8 +2097,8 @@ Tệp đối tượng nhận: ${segment}`,
           `SELECT mc.id
            FROM marketing_campaigns mc
            JOIN marketing_templates mt ON mc.template_id = mt.id
-           WHERE mt.status = 'APPROVED'
-           ORDER BY mc.id DESC LIMIT 1;`,
+           WHERE mt.status = 'APPROVED' AND mt.channel = 'EMAIL'
+           ORDER BY mt.is_default DESC, mc.id DESC LIMIT 1;`,
         );
         targetCampaignId = anyApproved.rows[0]?.id || null;
       }
@@ -1695,7 +2106,7 @@ Tệp đối tượng nhận: ${segment}`,
 
     if (!targetCampaignId) {
       throw new ForbiddenException(
-        'Không có chiến dịch nào gắn với Template đã được Admin phê duyệt (APPROVED). Hệ thống từ chối tự ý gửi!',
+        'Không có chiến dịch nào gắn với Template Email đã được Admin phê duyệt (APPROVED). Hệ thống từ chối tự ý gửi!',
       );
     }
 
@@ -1752,9 +2163,9 @@ Tệp đối tượng nhận: ${segment}`,
     return {
       success: true,
       n8n_trigger_reached: true,
-      architecture: 'Frontend -> Backend -> n8n Trigger -> Backend (DB Template + Dynamic Fields + Guardrails)',
+      architecture: 'Frontend -> Backend -> n8n Trigger -> Backend (/api/v1/marketing/n8n-trigger)',
       campaign_id: campaignId || null,
-      message: 'Đã phát tín hiệu qua n8n Trigger! n8n sẽ gọi ngược về Backend API để lấy Template đã duyệt và gửi đi.',
+      message: 'Đã phát tín hiệu qua n8n Trigger! n8n gọi ngược về Backend API để lấy Template mặc định đã duyệt và gửi đi.',
       dispatched_at: new Date().toISOString(),
     };
   }
@@ -1787,6 +2198,7 @@ Tệp đối tượng nhận: ${segment}`,
     expected_budget?: number;
     param1?: string;
     param2?: string;
+    custom_params?: Record<string, any>;
     preview_only?: boolean;
   }) {
     await this.ensureSchemaAndSeed();
@@ -1857,18 +2269,18 @@ Tệp đối tượng nhận: ${segment}`,
       {
         param1_value: dto.param1,
         param2_value: dto.param2,
+        custom_params: dto.custom_params || {},
       },
       fieldDefs,
     );
 
     const renderedSubject = this.renderString(tpl.subject_template, ctx);
     const renderedBody = this.renderString(tpl.body_template, ctx);
-    const contact = tpl.channel === 'EMAIL' ? email : phone || email;
 
     const postGuard = await this.runPostGuardrail({
       templateStatus: tpl.status,
-      channel: tpl.channel,
-      recipientContact: contact,
+      channel: 'EMAIL',
+      recipientContact: email,
       isUnsubscribed: Boolean(customerRow?.is_unsubscribed),
       renderedSubject,
       renderedBody,
@@ -1881,8 +2293,8 @@ Tệp đối tượng nhận: ${segment}`,
              campaign_id, template_id, customer_id, customer_name, recipient_contact,
              channel, rendered_subject, rendered_body, guardrail_status, guardrail_reason,
              delivery_status, triggered_by
-           ) VALUES (NULL,$1,$2,$3,$4,$5,$6,$7,'BLOCKED',$8,'BLOCKED','LANDING_PAGE');`,
-          [tpl.id, customerRow?.id || null, fullName, contact, tpl.channel, renderedSubject, renderedBody, postGuard.reasons.join('; ')],
+           ) VALUES (NULL,$1,$2,$3,$4,'EMAIL',$5,$6,'BLOCKED',$7,'BLOCKED','LANDING_PAGE');`,
+          [tpl.id, customerRow?.id || null, fullName, email, renderedSubject, renderedBody, postGuard.reasons.join('; ')],
         );
       }
       return {
@@ -1911,7 +2323,7 @@ Tệp đối tượng nhận: ${segment}`,
         preview_only: true,
         template_id: tpl.id,
         template_name: tpl.name,
-        channel: tpl.channel,
+        channel: 'EMAIL',
         brand_color: tpl.brand_color,
         logo_url: tpl.logo_url,
         company_name: tpl.company_name,
@@ -1923,21 +2335,18 @@ Tệp đối tượng nhận: ${segment}`,
       };
     }
 
-    let deliveryStatus = 'CHANNEL_DISPATCHED';
-    if (tpl.channel === 'EMAIL') {
-      const mailRes = await this.mailService
-        .sendMail(email, renderedSubject, renderedHtml, tpl.company_name || 'VKU Enterprise')
-        .catch(() => null);
-      deliveryStatus = mailRes ? 'SENT' : 'CHANNEL_DISPATCHED';
-    }
+    const mailRes = await this.mailService
+      .sendMail(email, renderedSubject, renderedHtml, tpl.company_name || 'VKU Enterprise')
+      .catch(() => null);
+    const deliveryStatus = mailRes ? 'SENT' : 'FAILED';
 
     await this.db.query(
       `INSERT INTO campaign_dispatch_logs (
          campaign_id, template_id, customer_id, customer_name, recipient_contact,
          channel, rendered_subject, rendered_body, guardrail_status, guardrail_reason,
          delivery_status, triggered_by
-       ) VALUES (NULL,$1,$2,$3,$4,$5,$6,$7,'PASSED','Landing Page đạt Pre & Post-Guardrail (Template APPROVED)',$8,'LANDING_PAGE');`,
-      [tpl.id, customerRow?.id || null, fullName, contact, tpl.channel, renderedSubject, renderedBody, deliveryStatus],
+       ) VALUES (NULL,$1,$2,$3,$4,'EMAIL',$5,$6,'PASSED','Landing Page đạt Pre & Post-Guardrail (Template APPROVED)',$7,'LANDING_PAGE');`,
+      [tpl.id, customerRow?.id || null, fullName, email, renderedSubject, renderedBody, deliveryStatus],
     );
 
     await this.auditService
@@ -1945,17 +2354,17 @@ Tệp đối tượng nhận: ${segment}`,
         source: 'landing-page',
         event_type: 'LANDING_PAGE_TEMPLATE_DISPATCHED',
         workflow_id: 'landing_page_dynamic_fields',
-        description: `Landing Page dùng Template #${tpl.id} "${tpl.name}" (${tpl.channel}) gửi cho ${fullName} (${contact}) — ${deliveryStatus}`,
+        description: `Landing Page dùng Template #${tpl.id} "${tpl.name}" gửi email cho ${fullName} (${email}) — ${deliveryStatus}`,
         payload_snapshot: { template_id: tpl.id, customer_id: customerRow?.id, email, firstName, deliveryStatus },
       })
       .catch(() => {});
 
     return {
-      success: true,
+      success: deliveryStatus === 'SENT',
       preview_only: false,
       template_id: tpl.id,
       template_name: tpl.name,
-      channel: tpl.channel,
+      channel: 'EMAIL',
       delivery_status: deliveryStatus,
       guardrail_passed: true,
       customer: customerRow,

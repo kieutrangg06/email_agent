@@ -43,6 +43,14 @@ export class CrmController {
     });
   }
 
+  @Patch('customers/:id')
+  async updateCustomer(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: Partial<CrmCustomerDto>,
+  ) {
+    return this.crmService.updateCustomer(id, body);
+  }
+
   // Alias for legacy compatibility
   @Post('leads')
   async upsertLeadAlias(@Body() body: any) {

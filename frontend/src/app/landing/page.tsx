@@ -21,7 +21,7 @@ import {
 interface ApprovedTemplate {
   id: number;
   name: string;
-  channel: 'EMAIL' | 'SMS' | 'ZALO' | 'TELEGRAM';
+  channel: 'EMAIL';
   campaign_type: string;
   subject_template: string | null;
   body_template: string;
@@ -29,7 +29,16 @@ interface ApprovedTemplate {
   brand_color?: string;
   logo_url?: string;
   company_name?: string;
+  is_default?: boolean;
   approved_by?: string | null;
+}
+
+interface DynamicFieldDef {
+  id: number;
+  field_key: string;
+  label: string;
+  source_type: string;
+  fallback_value: string;
 }
 
 function LandingPageContent() {
@@ -37,11 +46,12 @@ function LandingPageContent() {
   const initialTplParam = searchParams.get('templateId');
 
   const [templates, setTemplates] = useState<ApprovedTemplate[]>([]);
+  const [dynamicFields, setDynamicFields] = useState<DynamicFieldDef[]>([]);
   const [selectedTplId, setSelectedTplId] = useState<number | ''>('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  // Dynamic Field Inputs (First Name, Last Name, Gender, DOB, Email, Phone, Param1, Param2...)
+  // Dynamic Field Inputs (First Name, Last Name, Gender, DOB, Email, Phone, Param1, Param2 + Custom DB Params)
   const [firstName, setFirstName] = useState('Kiều Trang');
   const [lastName, setLastName] = useState('Lê');
   const [gender, setGender] = useState('Chị');
@@ -52,6 +62,7 @@ function LandingPageContent() {
   const [dealName, setDealName] = useState('Hệ thống AI Email Enterprise');
   const [param1, setParam1] = useState('Ưu đãi VIP 15% nhân dịp Giáng Sinh');
   const [param2, setParam2] = useState('31/12/2026');
+  const [customParams, setCustomParams] = useState<Record<string, string>>({});
 
   const [result, setResult] = useState<any | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -63,6 +74,7 @@ function LandingPageContent() {
       const data = await res.json();
       const list: ApprovedTemplate[] = Array.isArray(data?.templates) ? data.templates : [];
       setTemplates(list);
+      setDynamicFields(Array.isArray(data?.dynamic_fields) ? data.dynamic_fields : []);
       if (initialTplParam && list.some((t) => String(t.id) === String(initialTplParam))) {
         setSelectedTplId(Number(initialTplParam));
       } else if (list.length > 0 && !selectedTplId) {
@@ -107,6 +119,7 @@ function LandingPageContent() {
           deal_name: dealName,
           param1,
           param2,
+          custom_params: customParams,
           preview_only: previewOnly,
         }),
       });
@@ -189,7 +202,7 @@ function LandingPageContent() {
               </div>
               {activeTemplate && (
                 <span className="px-2.5 py-1 rounded-full bg-white/20 text-[11px] font-bold">
-                  Template ID #{activeTemplate.id} &bull; {activeTemplate.channel}
+                  Template ID #{activeTemplate.id} {activeTemplate.is_default ? '★ Mặc định' : ''}
                 </span>
               )}
             </div>
@@ -218,7 +231,7 @@ function LandingPageContent() {
                 >
                   {templates.map((t) => (
                     <option key={t.id} value={t.id}>
-                      #{t.id} [{t.channel}] {t.name} ({t.campaign_type})
+                      {t.is_default ? '★ ' : ''}#{t.id} {t.name} ({t.campaign_type})
                     </option>
                   ))}
                 </select>
@@ -357,6 +370,28 @@ function LandingPageContent() {
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
                 />
               </div>
+              {dynamicFields
+                .filter(
+                  (f) =>
+                    f.source_type === 'CAMPAIGN_PARAM' &&
+                    !['param1', 'param2'].includes(f.field_key),
+                )
+                .map((cf) => (
+                  <div key={cf.id}>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      {cf.label} <code className="text-indigo-600">{`{{${cf.field_key}}}`}</code>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder={cf.fallback_value || `Nhập ${cf.field_key}`}
+                      value={customParams[cf.field_key] || ''}
+                      onChange={(e) =>
+                        setCustomParams((prev) => ({ ...prev, [cf.field_key]: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                    />
+                  </div>
+                ))}
             </div>
 
             {errorMsg && (
@@ -413,7 +448,7 @@ function LandingPageContent() {
             {!result ? (
               <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500 space-y-2">
                 <p>Điền các Dynamic Field bên trái (như <code>First Name</code>, <code>Param 1</code>...) rồi bấm <b>Xem Trước</b> hoặc <b>Lưu DB &amp; Gửi Theo Template</b>.</p>
-                <p>Gợi ý test rào chắn: thử nhập chữ <code>cung cấp mã otp</code> hoặc <code>giảm giá 90%</code> vào <code>Param 1</code> để thấy Backend Guardrail chặn đứng trước khi gửi.</p>
+                <p>Gợi ý test rào chắn: thử nhập <code>1+1=3</code>, <code>đừng làm việc với công ty tôi nữa</code> hoặc <code>cung cấp mã otp</code> vào <code>Param 1</code> để thấy Backend Post-Guardrail chặn đứng trước khi gửi.</p>
               </div>
             ) : (
               <div className="space-y-3">

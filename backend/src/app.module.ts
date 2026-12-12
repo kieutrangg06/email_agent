@@ -24,7 +24,7 @@ import { AppController } from './app.controller';
     // Member 2: Knowledge RAG & Executive Analytics
     DraftsModule,
     AnalyticsModule,
-    // Member 3: CRM Growth, Marketing Multi-Channel Templates & Finance Invoices
+    // Member 3: CRM Growth, Email Marketing Templates & Finance Invoices
     CrmModule,
     FinanceModule,
     MarketingModule,

@@ -92,7 +92,7 @@ ON CONFLICT (invoice_number) DO UPDATE SET
     math_status = EXCLUDED.math_status;
 
 -- ====================================================================
--- MỞ RỘNG PHÂN HỆ MARKETING ĐA KÊNH, KHO TEMPLATE, DYNAMIC FIELDS & GUARDRAILS
+-- MỞ RỘNG PHÂN HỆ EMAIL MARKETING, KHO TEMPLATE, DYNAMIC FIELDS & GUARDRAILS
 -- ====================================================================
 
 ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS first_name VARCHAR(60);
@@ -113,11 +113,11 @@ CREATE TABLE IF NOT EXISTS marketing_dynamic_fields (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 5. Bảng Kho Template Đa Kênh (Email, SMS, Zalo, Telegram) & Trạng thái Duyệt + AI Scoring
+-- 5. Bảng Kho Template Email Marketing & Trạng thái Duyệt + AI Scoring + Mặc định theo mùa
 CREATE TABLE IF NOT EXISTS marketing_templates (
     id SERIAL PRIMARY KEY,
     name VARCHAR(200) NOT NULL,
-    channel VARCHAR(20) NOT NULL DEFAULT 'EMAIL', -- EMAIL, SMS, ZALO, TELEGRAM
+    channel VARCHAR(20) NOT NULL DEFAULT 'EMAIL',
     campaign_type VARCHAR(50) NOT NULL DEFAULT 'FOLLOW_UP', -- CHRISTMAS, NEW_YEAR, HEALTH_CARE, FOLLOW_UP, PROMOTION
     subject_template VARCHAR(255),
     body_template TEXT NOT NULL,
@@ -125,6 +125,7 @@ CREATE TABLE IF NOT EXISTS marketing_templates (
     brand_color VARCHAR(30) DEFAULT '#2563eb',
     logo_url TEXT DEFAULT '',
     company_name VARCHAR(150) DEFAULT 'VKU Enterprise',
+    is_default BOOLEAN NOT NULL DEFAULT FALSE,
     status VARCHAR(30) NOT NULL DEFAULT 'DRAFT', -- DRAFT, PENDING_APPROVAL, APPROVED, REJECTED
     ai_score INT,
     ai_content_score INT,
@@ -136,25 +137,27 @@ CREATE TABLE IF NOT EXISTS marketing_templates (
     approved_by VARCHAR(150),
     approved_at TIMESTAMP,
     rejection_reason TEXT,
-    created_by VARCHAR(150) DEFAULT 'Mai Hương Lan (Admin)',
+    created_by VARCHAR(150) DEFAULT 'Quản trị viên Hệ thống',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+ALTER TABLE marketing_templates ADD COLUMN IF NOT EXISTS is_default BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS idx_marketing_templates_channel ON marketing_templates (channel);
 CREATE INDEX IF NOT EXISTS idx_marketing_templates_status ON marketing_templates (status);
 
--- 6. Bảng Quản lý Chiến dịch Marketing (Chỉ được dùng Template đã APPROVED)
+-- 6. Bảng Quản lý Chiến dịch Email Marketing (Chỉ được dùng Template đã APPROVED)
 CREATE TABLE IF NOT EXISTS marketing_campaigns (
     id SERIAL PRIMARY KEY,
     name VARCHAR(200) NOT NULL,
     campaign_type VARCHAR(50) NOT NULL DEFAULT 'FOLLOW_UP',
     channel VARCHAR(20) NOT NULL DEFAULT 'EMAIL',
     template_id INT NOT NULL REFERENCES marketing_templates(id) ON DELETE RESTRICT,
-    target_segment VARCHAR(50) NOT NULL DEFAULT 'ALL', -- ALL, VIP_80, QUOTED, NEW_INQUIRY
+    target_segment VARCHAR(50) NOT NULL DEFAULT 'ALL', -- ALL, VIP_80, QUOTED, NEW_INQUIRY, GENDER_MALE, GENDER_FEMALE, UNDER_30, OVER_30, HEALTH_CARE_BIRTHDAY
     scheduled_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     param1_value VARCHAR(255) DEFAULT '',
     param2_value VARCHAR(255) DEFAULT '',
+    custom_params JSONB DEFAULT '{}'::jsonb,
     status VARCHAR(30) NOT NULL DEFAULT 'SCHEDULED', -- DRAFT, SCHEDULED, COMPLETED, BLOCKED_BY_GUARDRAIL
     ai_readiness_score INT,
     ai_readiness_notes TEXT,
@@ -166,6 +169,8 @@ CREATE TABLE IF NOT EXISTS marketing_campaigns (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+ALTER TABLE marketing_campaigns ADD COLUMN IF NOT EXISTS custom_params JSONB DEFAULT '{}'::jsonb;
+
 -- 7. Bảng Lịch sử Gửi & Kiểm soát Guardrail cho từng khách hàng
 CREATE TABLE IF NOT EXISTS campaign_dispatch_logs (
     id SERIAL PRIMARY KEY,
@@ -174,26 +179,26 @@ CREATE TABLE IF NOT EXISTS campaign_dispatch_logs (
     customer_id INT REFERENCES crm_customers(id) ON DELETE SET NULL,
     customer_name VARCHAR(150),
     recipient_contact VARCHAR(255),
-    channel VARCHAR(20) NOT NULL,
+    channel VARCHAR(20) NOT NULL DEFAULT 'EMAIL',
     rendered_subject VARCHAR(255),
     rendered_body TEXT,
     guardrail_status VARCHAR(20) NOT NULL DEFAULT 'PASSED', -- PASSED, BLOCKED
     guardrail_reason TEXT,
-    delivery_status VARCHAR(30) NOT NULL DEFAULT 'SENT', -- SENT, CHANNEL_DISPATCHED, BLOCKED, FAILED
+    delivery_status VARCHAR(30) NOT NULL DEFAULT 'SENT', -- SENT, BLOCKED, FAILED
     triggered_by VARCHAR(50) DEFAULT 'BACKEND',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_campaign_dispatch_logs_campaign ON campaign_dispatch_logs (campaign_id);
 
--- 8. Bảng Luật Rào Chắn Guardrails cho Marketing (Admin bật/tắt/thêm luật trên Web)
+-- 8. Bảng Luật Rào Chắn Guardrails cho Email Marketing (Admin bật/tắt/thêm luật trên Web)
 CREATE TABLE IF NOT EXISTS marketing_guardrail_rules (
     id SERIAL PRIMARY KEY,
     rule_code VARCHAR(80) UNIQUE NOT NULL,
     rule_name VARCHAR(150) NOT NULL,
     rule_type VARCHAR(30) NOT NULL DEFAULT 'FORBIDDEN_REGEX',
     pattern_value TEXT NOT NULL,
-    channel_scope VARCHAR(20) NOT NULL DEFAULT 'ALL',
+    channel_scope VARCHAR(20) NOT NULL DEFAULT 'EMAIL',
     severity VARCHAR(20) NOT NULL DEFAULT 'BLOCK',
     description TEXT,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,

@@ -2,11 +2,15 @@
 
 import React, { useState, useEffect } from 'react';
 import { API_BASE_URL } from '../../lib/api';
-import { Users, DollarSign, TrendingUp, Send, RefreshCw, Plus, Clock, CheckCircle2, AlertTriangle, X, Mail } from 'lucide-react';
+import { Users, DollarSign, TrendingUp, RefreshCw, Clock, CheckCircle2, AlertTriangle, X, Edit3 } from 'lucide-react';
 
 interface Customer {
   id: number;
   full_name: string;
+  first_name?: string;
+  last_name?: string;
+  gender?: string;
+  dob?: string | null;
   email: string;
   phone: string;
   company_name: string;
@@ -44,6 +48,59 @@ export default function CrmPage() {
   const [isTriggeringFollowup, setIsTriggeringFollowup] = useState(false);
   const [aiEngineMode, setAiEngineMode] = useState<'gemini_n8n' | 'qwen_self_hosted'>('gemini_n8n');
   const targetFollowupEmail = 'trangltk.24it@vku.udn.vn';
+
+  // Edit Customer Modal (Dynamic Fields: first_name, last_name, gender, dob, is_unsubscribed)
+  const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
+  const [editFirstName, setEditFirstName] = useState('');
+  const [editLastName, setEditLastName] = useState('');
+  const [editGender, setEditGender] = useState('Anh/Chị');
+  const [editDob, setEditDob] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editCompany, setEditCompany] = useState('');
+  const [editUnsub, setEditUnsub] = useState(false);
+  const [savingCustomer, setSavingCustomer] = useState(false);
+
+  const openEditCustomer = (c: Customer) => {
+    setEditingCustomer(c);
+    setEditFirstName(c.first_name || '');
+    setEditLastName(c.last_name || '');
+    setEditGender(c.gender || 'Anh/Chị');
+    setEditDob(c.dob ? String(c.dob).slice(0, 10) : '');
+    setEditPhone(c.phone || '');
+    setEditCompany(c.company_name || '');
+    setEditUnsub(Boolean(c.is_unsubscribed));
+  };
+
+  const handleSaveCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCustomer) return;
+    setSavingCustomer(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/crm/customers/${editingCustomer.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          first_name: editFirstName,
+          last_name: editLastName,
+          full_name: `${editLastName} ${editFirstName}`.trim() || editingCustomer.full_name,
+          gender: editGender,
+          dob: editDob || null,
+          phone: editPhone,
+          company_name: editCompany,
+          is_unsubscribed: editUnsub,
+        }),
+      });
+      if (res.ok) {
+        setEditingCustomer(null);
+        showToast('Đã cập nhật hồ sơ Dynamic Fields của khách hàng vào PostgreSQL!');
+        await fetchData();
+      } else {
+        showToast('Không thể cập nhật thông tin khách hàng.');
+      }
+    } finally {
+      setSavingCustomer(false);
+    }
+  };
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -353,17 +410,32 @@ export default function CrmPage() {
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50/80 text-slate-600 font-semibold border-b border-slate-200">
                 <tr>
-                  <th className="px-5 py-3.5">Họ &amp; Tên Khách Hàng</th>
+                  <th className="px-5 py-3.5">Khách Hàng (First / Last Name)</th>
+                  <th className="px-5 py-3.5">Giới Tính &amp; Ngày Sinh</th>
                   <th className="px-5 py-3.5">Doanh Nghiệp / Đơn Vị</th>
                   <th className="px-5 py-3.5">Email &amp; Số Điện Thoại</th>
-                  <th className="px-5 py-3.5">Điểm Tiềm Năng (Score)</th>
+                  <th className="px-5 py-3.5">Điểm Tiềm Năng</th>
                   <th className="px-5 py-3.5">Trạng Thái Email</th>
+                  <th className="px-5 py-3.5 text-right">Sửa</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {customers.map((c) => (
                   <tr key={c.id} className="hover:bg-rose-50/20 transition">
-                    <td className="px-5 py-4 font-bold text-slate-900">{c.full_name}</td>
+                    <td className="px-5 py-4">
+                      <div className="font-bold text-slate-900">{c.full_name}</div>
+                      <div className="text-[11px] text-slate-400 font-mono">
+                        last: {c.last_name || '-'} &bull; first: {c.first_name || '-'}
+                      </div>
+                    </td>
+                    <td className="px-5 py-4 text-xs">
+                      <span className="inline-block px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">
+                        {c.gender || 'Anh/Chị'}
+                      </span>
+                      <div className="text-slate-500 mt-1 font-mono">
+                        {c.dob ? new Date(c.dob).toLocaleDateString('vi-VN') : 'Chưa có DOB'}
+                      </div>
+                    </td>
                     <td className="px-5 py-4 text-slate-700 font-medium">{c.company_name}</td>
                     <td className="px-5 py-4 text-xs">
                       <div className="text-slate-800 font-medium">{c.email}</div>
@@ -371,7 +443,7 @@ export default function CrmPage() {
                     </td>
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-24 bg-slate-100 rounded-full h-2 overflow-hidden">
+                        <div className="w-20 bg-slate-100 rounded-full h-2 overflow-hidden">
                           <div
                             className={`h-full rounded-full ${
                               c.lead_score >= 80 ? 'bg-amber-500' : c.lead_score >= 60 ? 'bg-blue-500' : 'bg-slate-400'
@@ -379,7 +451,7 @@ export default function CrmPage() {
                             style={{ width: `${Math.min(c.lead_score, 100)}%` }}
                           />
                         </div>
-                        <span className="font-bold text-xs text-slate-700">{c.lead_score} / 100</span>
+                        <span className="font-bold text-xs text-slate-700">{c.lead_score}</span>
                       </div>
                     </td>
                     <td className="px-5 py-4">
@@ -393,6 +465,15 @@ export default function CrmPage() {
                         </span>
                       )}
                     </td>
+                    <td className="px-5 py-4 text-right">
+                      <button
+                        onClick={() => openEditCustomer(c)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
+                        title="Cập nhật Dynamic Fields (First Name, Last Name, Giới tính, Ngày sinh)"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -400,6 +481,112 @@ export default function CrmPage() {
           </div>
         )}
       </div>
+
+      {/* Edit Customer Dynamic Fields Modal */}
+      {editingCustomer && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <div>
+                <h3 className="font-bold text-slate-900 text-base">Cập Nhật Hồ Sơ Dynamic Fields</h3>
+                <p className="text-xs text-slate-500">{editingCustomer.email}</p>
+              </div>
+              <button onClick={() => setEditingCustomer(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveCustomer} className="p-6 space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Họ (last_name)</label>
+                  <input
+                    type="text"
+                    value={editLastName}
+                    onChange={(e) => setEditLastName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Tên (first_name)</label>
+                  <input
+                    type="text"
+                    required
+                    value={editFirstName}
+                    onChange={(e) => setEditFirstName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Danh xưng / Giới tính (gender)</label>
+                  <select
+                    value={editGender}
+                    onChange={(e) => setEditGender(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                  >
+                    <option value="Anh">Anh</option>
+                    <option value="Chị">Chị</option>
+                    <option value="Anh/Chị">Anh/Chị</option>
+                    <option value="Quý khách">Quý khách</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Ngày sinh (dob)</label>
+                  <input
+                    type="date"
+                    value={editDob}
+                    onChange={(e) => setEditDob(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Số điện thoại</label>
+                  <input
+                    type="text"
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Doanh nghiệp</label>
+                  <input
+                    type="text"
+                    value={editCompany}
+                    onChange={(e) => setEditCompany(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 p-3 rounded-xl bg-rose-50/60 border border-rose-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editUnsub}
+                  onChange={(e) => setEditUnsub(e.target.checked)}
+                />
+                <span className="font-semibold text-rose-800">
+                  Khách từ chối nhận Email Marketing (Post-Guardrail sẽ tự động chặn gửi)
+                </span>
+              </label>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setEditingCustomer(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingCustomer}
+                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {savingCustomer ? 'Đang lưu...' : 'Lưu Hồ Sơ'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

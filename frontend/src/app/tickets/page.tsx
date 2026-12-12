@@ -415,32 +415,13 @@ export default function TicketsPage() {
           }
           usedN8n = !data?.fallback_from_n8n && data?.action !== 'QUARANTINED';
         } catch (apiErr) {
-          console.warn('Backend Inbound API unreachable, falling back directly to n8n webhook', apiErr);
-          const isLocalHost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-          const n8nWebhookUrl =
-            process.env.NEXT_PUBLIC_N8N_WEBHOOK_URL ||
-            (isLocalHost
-              ? 'http://localhost:5678/webhook/m1-flow1-ingest'
-              : 'https://n8n.kieutrang.me/webhook/m1-flow1-ingest');
-          const n8nRes = await fetch(n8nWebhookUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              sender_name: custName,
-              sender_email: custEmail,
-              subject: custSubject,
-              body: custBody,
-              attachment_name: custAttachmentName,
-              attachment_content: custAttachmentContent,
-            }),
-          });
-          const n8nBody: any = await n8nRes.json().catch(() => ({}));
-          if (!n8nRes.ok || n8nBody?.errorMessage) {
-            showToast('Lỗi kết nối xử lý thư', 'Không thể kết nối Backend hoặc n8n Webhook.', 'error');
-            return;
-          }
-          usedN8n = true;
-          data = n8nBody;
+          console.error('Backend Inbound API unreachable:', apiErr);
+          showToast(
+            'Không thể kết nối Backend API',
+            'Mọi email đầu vào bắt buộc đi qua Backend (không gọi thẳng n8n từ trình duyệt). Vui lòng kiểm tra máy chủ Backend.',
+            'error',
+          );
+          return;
         }
       }
 

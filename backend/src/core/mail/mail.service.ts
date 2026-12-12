@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
+import { DatabaseService } from '../database/database.service';
 
 @Injectable()
 export class MailService {
@@ -8,7 +9,7 @@ export class MailService {
   // Deduplication guard: Ngăn chặn gửi email trùng lặp trong 60 giây
   private static sentEmailCache = new Map<string, number>();
 
-  constructor() {
+  constructor(private readonly db: DatabaseService) {
     this.transporter = nodemailer.createTransport({
       service: 'gmail',
       auth: {
@@ -107,9 +108,97 @@ export class MailService {
     }
   }
 
+  // Render mẫu Email đã ADMIN DUYỆT từ DB marketing_templates (bảo đảm nhận diện Brand Color / Logo cố định & Guardrail)
+  private async renderFromDbTemplate(
+    campaignType: string,
+    contextMap: Record<string, string>,
+  ): Promise<{ subject: string; html: string; companyName: string } | null> {
+    try {
+      const res = await this.db.query(
+        `SELECT * FROM marketing_templates
+         WHERE campaign_type = $1 AND channel = 'EMAIL' AND status = 'APPROVED'
+         ORDER BY is_default DESC, updated_at DESC, id DESC
+         LIMIT 1;`,
+        [campaignType],
+      );
+      const tpl = res.rows?.[0];
+      if (!tpl) return null;
+
+      const interpolate = (raw: string | null) =>
+        String(raw || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, k) => {
+          const val = contextMap[String(k).toLowerCase()];
+          return val !== undefined ? val : '';
+        });
+
+      const subject = interpolate(tpl.subject_template).trim();
+      const bodyText = interpolate(tpl.body_template).trim();
+      if (!subject || !bodyText || /\{\{[^}]+\}\}/.test(`${subject}\n${bodyText}`)) {
+        return null;
+      }
+
+      const brandColor = /^#[0-9a-fA-F]{3,8}$/.test(String(tpl.brand_color || '')) ? tpl.brand_color : '#2563eb';
+      const logoUrl = /^(https?:\/\/|\/)[a-zA-Z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/.test(String(tpl.logo_url || '').trim())
+        ? String(tpl.logo_url).trim()
+        : '';
+      const companyName = String(tpl.company_name || 'VKU Enterprise')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      const safeBody = bodyText
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\n/g, '<br/>');
+
+      const logoBlock = logoUrl
+        ? `<img src="${logoUrl}" alt="${companyName}" style="max-height:36px;max-width:150px;object-fit:contain;background:#fff;padding:4px 8px;border-radius:8px;margin-bottom:10px;" />`
+        : `<span style="background-color:rgba(255,255,255,0.2);color:#ffffff;padding:4px 12px;border-radius:30px;font-size:11px;font-weight:bold;letter-spacing:0.5px;text-transform:uppercase;">${companyName}</span>`;
+
+      const html = `
+        <!DOCTYPE html>
+        <html>
+        <head><meta charset="utf-8" /></head>
+        <body style="margin:0;padding:24px;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#1e293b;">
+          <table width="100%" cellpadding="0" cellspacing="0" style="max-width:620px;margin:0 auto;background:#ffffff;border-radius:18px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 8px 20px rgba(15,23,42,0.06);">
+            <tr>
+              <td style="background:${brandColor};padding:26px;color:#ffffff;">
+                ${logoBlock}
+                <h2 style="margin:12px 0 0 0;font-size:20px;line-height:1.35;">${subject.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</h2>
+                <div style="font-size:11px;opacity:0.88;margin-top:6px;">Template DB #${tpl.id} &bull; ${campaignType} &bull; Approved by ${tpl.approved_by || 'Admin'}</div>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:26px;font-size:14px;line-height:1.75;color:#334155;">
+                ${safeBody}
+              </td>
+            </tr>
+            <tr>
+              <td style="background:#f8fafc;padding:14px 26px;text-align:center;border-top:1px solid #e2e8f0;font-size:11px;color:#64748b;">
+                <b>${companyName}</b> &bull; Phát hành tập trung qua Backend DB Template &amp; Guardrail Engine
+              </td>
+            </tr>
+          </table>
+        </body>
+        </html>
+      `;
+      return { subject, html, companyName: tpl.company_name || 'VKU Enterprise' };
+    } catch {
+      return null;
+    }
+  }
+
   // 1. Gửi thông báo vé mới cho Ban Tiếp Nhận Doanh Nghiệp (tranngo170770@gmail.com)
   async notifyEnterpriseNewTicket(ticket: any) {
     const to = 'tranngo170770@gmail.com';
+    const dbTpl = await this.renderFromDbTemplate('TICKET_ALERT', {
+      priority: String(ticket.priority || 'P4 - Low'),
+      email: String(ticket.sender_email || ticket.customer_email || 'N/A'),
+      ticket_code: String(ticket.ticket_code || 'TK-NEW'),
+      assigned_to: String(ticket.assigned_to || 'Nguyễn Văn An'),
+      param1: String(ticket.title || 'Yêu cầu hỗ trợ'),
+      param2: String(ticket.description || 'Không có mô tả chi tiết'),
+    });
+    if (dbTpl) {
+      return this.sendMail(to, dbTpl.subject, dbTpl.html, dbTpl.companyName);
+    }
     const typeLabel = String(ticket.priority || '').includes('P1') ? 'Sự cố' : 'Yêu cầu';
     const subject = `[TIẾP NHẬN MỚI] ${typeLabel} ${ticket.priority || 'P4 - Low'} từ ${ticket.sender_email || ticket.customer_email} - Mã vé: ${ticket.ticket_code}`;
     const html = `
@@ -201,6 +290,17 @@ export class MailService {
     const to = ticket.sender_email || ticket.customer_email;
     if (!to || !to.includes('@')) return null;
 
+    const dbTpl = await this.renderFromDbTemplate('TICKET_ACK', {
+      full_name: String(ticket.sender_name || to.split('@')[0] || 'Quý khách'),
+      ticket_code: String(ticket.ticket_code || 'TK-NEW'),
+      param1: String(ticket.title || 'Yêu cầu hỗ trợ'),
+      priority: String(ticket.priority || 'P4 - Low'),
+      assigned_to: String(ticket.assigned_to || 'Nguyễn Văn An'),
+    });
+    if (dbTpl) {
+      return this.sendMail(to, dbTpl.subject, dbTpl.html, dbTpl.companyName);
+    }
+
     const subject = `[XÁC NHẬN TIẾP NHẬN] Sự cố mã số ${ticket.ticket_code} - Enterprise Support`;
     const html = `
       <!DOCTYPE html>
@@ -284,6 +384,18 @@ export class MailService {
 
     const subject = draft.subject || draft.proposed_subject || `[PHẢN HỒI KỸ THUẬT] Hướng dẫn khắc phục sự cố ${draft.ticket_code || ''}`;
     const body = draft.html_content || draft.proposed_body || '<p>Kính gửi quý khách, yêu cầu của bạn đã được xử lý thành công.</p>';
+    const plainBody = String(body).replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n\n').replace(/<[^>]+>/g, '').trim();
+
+    const dbTpl = await this.renderFromDbTemplate('TICKET_REPLY', {
+      full_name: String(draft.sender_name || to.split('@')[0] || 'Quý khách'),
+      param1: subject,
+      param2: plainBody,
+      ticket_code: String(draft.ticket_code || ''),
+      assigned_to: String(draft.reviewed_by || 'admin@enterprise.vn'),
+    });
+    if (dbTpl) {
+      return this.sendMail(to, dbTpl.subject, dbTpl.html, dbTpl.companyName);
+    }
 
     const html = `
       <!DOCTYPE html>
@@ -343,6 +455,18 @@ export class MailService {
   // 4. Luồng 7: Gửi thông báo Lead VIP nội bộ cho chuyên viên Sales (tranngo170770@gmail.com)
   async notifySalesNewLead(lead: any, deal: any, to = 'tranngo170770@gmail.com') {
     const budgetStr = Number(deal.expected_budget || 0).toLocaleString('vi-VN');
+    const dbTpl = await this.renderFromDbTemplate('SALES_LEAD', {
+      full_name: String(lead.full_name || 'Khách hàng tiềm năng'),
+      company_name: String(lead.company_name || 'Doanh nghiệp đối tác'),
+      budget: `${budgetStr} VNĐ`,
+      email: String(lead.email || 'N/A'),
+      phone: String(lead.phone || 'Chưa có SĐT'),
+      assigned_to: String(deal.assigned_sales_rep || 'Lê Thị Bích'),
+      param1: String(deal.deal_name || 'Tư vấn giải pháp Enterprise'),
+    });
+    if (dbTpl) {
+      return this.sendMail(to, dbTpl.subject, dbTpl.html, dbTpl.companyName);
+    }
     const subject = `[TIẾP NHẬN MỚI] Yêu cầu tư vấn doanh nghiệp từ ${lead.email || 'Khách hàng'} - Ngân sách: ${budgetStr} đ`;
     const html = `
       <!DOCTYPE html>
@@ -410,6 +534,15 @@ export class MailService {
   // 5. Luồng 9: Gửi cảnh báo gian lận / sai lệch số học hóa đơn (tranngo170770@gmail.com)
   async sendInvoiceDiscrepancyAlert(invoice: any, to = 'tranngo170770@gmail.com') {
     const diffStr = Number(invoice.discrepancy || 0).toLocaleString('vi-VN');
+    const dbTpl = await this.renderFromDbTemplate('INVOICE_ALERT', {
+      invoice_number: String(invoice.invoice_number || 'HD-VAT'),
+      discrepancy: `${diffStr} VNĐ`,
+      param1: `${invoice.seller_name || 'Nhà cung cấp'} (MST: ${invoice.seller_tax_id || 'N/A'})`,
+      param2: `Tiền hàng: ${Number(invoice.subtotal || 0).toLocaleString('vi-VN')} đ + VAT: ${Number(invoice.vat_amount || 0).toLocaleString('vi-VN')} đ != Tổng: ${Number(invoice.total_amount || 0).toLocaleString('vi-VN')} đ`,
+    });
+    if (dbTpl) {
+      return this.sendMail(to, dbTpl.subject, dbTpl.html, dbTpl.companyName);
+    }
     const subject = `[CẢNH BÁO GIAN LẬN] Hóa đơn ${invoice.invoice_number} sai lệch số học ${diffStr} đ`;
     const html = `
       <!DOCTYPE html>
@@ -481,6 +614,13 @@ export class MailService {
   // 6. Luồng 6: Gửi Báo Cáo Điều Hành hằng ngày cho Ban Giám Đốc (tranngo170770@gmail.com)
   async sendExecutiveDailyDigest(stats: any, to = 'tranngo170770@gmail.com') {
     const today = new Date().toLocaleDateString('vi-VN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    const dbTpl = await this.renderFromDbTemplate('EXEC_DIGEST', {
+      param1: today,
+      param2: `- Tuân thủ SLA: ${stats.sla_rate || '100%'}\n- Tổng thư tiếp nhận: ${stats.total_emails ?? stats.total ?? 0}\n- Sự cố P1 khẩn cấp: ${stats.p1_count ?? stats.p1Count ?? 0}\n- Pipeline bán hàng: ${Number(stats.pipeline_total ?? 0).toLocaleString('vi-VN')} VNĐ`,
+    });
+    if (dbTpl) {
+      return this.sendMail(to, dbTpl.subject, dbTpl.html, dbTpl.companyName);
+    }
     const subject = `[BÁO CÁO ĐIỀU HÀNH 24H] Tổng kết vận hành hệ thống Email Automation & SLA - ${today}`;
     const html = `
       <!DOCTYPE html>
@@ -555,58 +695,5 @@ export class MailService {
       </html>
     `;
     return this.sendMail(to, subject, html, 'Enterprise Executive Digest');
-  }
-
-  // 7. Luồng 8: Gửi email chăm sóc báo giá tự động cho khách hàng (trangltk.24it@vku.udn.vn)
-  async sendSalesFollowUpToCustomer(deal: any, to: string) {
-    if (!to || !to.includes('@')) return null;
-    const subject = `[CHĂM SÓC KHÁCH HÀNG] Hỗ trợ tư vấn giải pháp cho ${deal.customer_name || 'Quý khách'} - Enterprise Sales`;
-    const html = `
-      <!DOCTYPE html>
-      <html>
-      <head><meta charset="utf-8" /></head>
-      <body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b;">
-        <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; padding: 30px 15px;">
-          <tr>
-            <td align="center">
-              <table width="600" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 20px; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05); border: 1px solid #f1f5f9;">
-                <tr>
-                  <td style="background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); padding: 30px; text-align: left;">
-                    <span style="background-color: rgba(255, 255, 255, 0.2); color: #ffffff; padding: 4px 12px; border-radius: 30px; font-size: 11px; font-weight: bold; letter-spacing: 0.5px; text-transform: uppercase;">Customer Success</span>
-                    <h1 style="color: #ffffff; font-size: 22px; margin: 12px 0 4px 0; font-weight: 800;">Chăm Sóc &amp; Hỗ Trợ Tư Vấn Giải Pháp</h1>
-                    <p style="color: #dbeafe; margin: 0; font-size: 13px;">Gói giải pháp: <b>${deal.deal_name || 'Email Automation Enterprise'}</b></p>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 30px;">
-                    <p style="font-size: 14px; line-height: 1.7; color: #334155;">
-                      Kính gửi quý khách <b>${deal.customer_name || 'Quý khách'}</b>,<br/><br/>
-                      Đội ngũ chuyên viên tư vấn Enterprise đã gửi đề xuất giải pháp kỹ thuật và báo giá chi tiết cho quý doanh nghiệp. Chúng tôi liên hệ để tìm hiểu xem quý khách có cần hỗ trợ thêm thông tin hoặc giải đáp thắc mắc nào về phương án triển khai hay không.
-                    </p>
-                    <div style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 12px; padding: 14px 18px; margin: 20px 0;">
-                      <p style="margin: 0; font-size: 13px; color: #1e40af; font-weight: 600;">
-                        💡 Đội ngũ kỹ sư sẵn sàng thu xếp buổi <b>Live Demo (Trực Tuyến 1-1)</b> để hướng dẫn trực tiếp các tính năng AI tự động hóa phù hợp với mô hình doanh nghiệp của bạn.
-                      </p>
-                    </div>
-                    <p style="font-size: 13px; line-height: 1.6; color: #475569;">
-                      Quý khách có thể trả lời trực tiếp email này hoặc liên hệ hotline để được hỗ trợ nhanh nhất.<br/><br/>
-                      Trân trọng,<br/>
-                      <strong>Lê Thị Bích &bull; Ban Chăm Sóc Khách Hàng Doanh Nghiệp</strong>
-                    </p>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="background-color: #f8fafc; padding: 20px 30px; text-align: center; border-top: 1px solid #f1f5f9; font-size: 11px; color: #94a3b8;">
-                    Hòm thư Doanh nghiệp: <b>tranngo170770@gmail.com</b> &bull; Máy chủ gửi: <b>kieutrangg06123@gmail.com</b>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-        </table>
-      </body>
-      </html>
-    `;
-    return this.sendMail(to, subject, html, 'Enterprise Customer Success');
   }
 }

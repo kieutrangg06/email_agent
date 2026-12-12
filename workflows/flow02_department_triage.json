@@ -39,19 +39,29 @@
     {
       "id": "f2-node-03",
       "name": "AI Semantic Triage Agent",
-      "type": "@n8n/n8n-nodes-langchain.agent",
-      "typeVersion": 1.7,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
       "position": [
         740,
         300
       ],
       "onError": "continueRegularOutput",
       "parameters": {
-        "promptType": "define",
-        "text": "={{ `Bạn là Agent 1 (AI Semantic Triage Agent). Phân tích email sau và phân loại vào 1 trong 4 phòng ban (TECH, SALES, FINANCE, GENERAL), gán nhãn mức ưu tiên (P1, P2, P3, P4) và sắc thái cảm xúc (urgent, positive, negative, neutral). Trả về đúng JSON: {\"department\": \"TECH|SALES|FINANCE|GENERAL\", \"category\": \"Technical|Sales|Finance|General\", \"priority\": \"P1|P2|P3|P4\", \"sentiment\": \"urgent|positive|neutral|negative\", \"confidence\": number, \"urgency_reason\": \"string\"}. Email from: ${$('Sub-Workflow Trigger').first().json.sender_email}, Tiêu đề: ${$('Sub-Workflow Trigger').first().json.subject}, Nội dung: ${$('Sub-Workflow Trigger').first().json.body || $('Sub-Workflow Trigger').first().json.clean_body}` }}",
-        "options": {
-          "systemMessage": "Bạn là AI Semantic Triage Agent chuyên trách phân loại và định tuyến email tự động cho doanh nghiệp."
-        }
+        "method": "POST",
+        "url": "http://localhost:4000/api/v1/ai/n8n/triage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  sender_email: $('Sub-Workflow Trigger').first().json.sender_email || $('Sub-Workflow Trigger').first().json.body?.sender_email,\n  subject: $('Sub-Workflow Trigger').first().json.subject || $('Sub-Workflow Trigger').first().json.body?.subject,\n  body: $('Sub-Workflow Trigger').first().json.body?.body || $('Sub-Workflow Trigger').first().json.body?.clean_body || $('Sub-Workflow Trigger').first().json.clean_body || $('Sub-Workflow Trigger').first().json.body\n}) }}",
+        "options": {}
       }
     },
     {
@@ -251,25 +261,6 @@
         "jsonBody": "={{ JSON.stringify($json) }}",
         "options": {}
       }
-    },
-    {
-      "id": "f2-node-03-model",
-      "name": "Google Gemini Chat Model (Agent 1)",
-      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
-      "typeVersion": 1,
-      "position": [
-        740,
-        480
-      ],
-      "credentials": {
-        "googlePalmApi": {
-          "id": "gPALM992b8af9125",
-          "name": "Google Gemini account"
-        }
-      },
-      "parameters": {
-        "modelName": "models/gemini-2.5-flash"
-      }
     }
   ],
   "connections": {
@@ -385,17 +376,6 @@
           {
             "node": "Route to Downstream",
             "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Google Gemini Chat Model (Agent 1)": {
-      "ai_languageModel": [
-        [
-          {
-            "node": "AI Semantic Triage Agent",
-            "type": "ai_languageModel",
             "index": 0
           }
         ]

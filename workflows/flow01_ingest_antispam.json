@@ -65,19 +65,29 @@
     {
       "id": "f1-node-05",
       "name": "AI Spam & Phishing Classifier Agent",
-      "type": "@n8n/n8n-nodes-langchain.agent",
-      "typeVersion": 1.7,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
       "position": [
         1240,
         300
       ],
       "onError": "continueRegularOutput",
       "parameters": {
-        "promptType": "define",
-        "text": "={{ `Analyze this inbound email for spam, phishing, malicious intent, or legitimate business inquiry. Respond strictly in JSON: {\"is_spam\": boolean, \"is_phishing\": boolean, \"spam_confidence\": number, \"reason\": \"string\"}. Email from: ${$('Payload Normalization').first().json.sender_email}, Subject: ${$('Payload Normalization').first().json.subject}, Body: ${$('Payload Normalization').first().json.body}` }}",
-        "options": {
-          "systemMessage": "You are Agent 9 (AI Antispam & Security Classifier) in an enterprise email gateway. Important rule: legitimate business emails like invoices, VAT receipts, software quotes, or accounting discrepancies are NOT spam or phishing. Only flag emails that contain phishing links, malicious credentials stealing, lottery scams, or fake banks asking for OTP."
-        }
+        "method": "POST",
+        "url": "http://localhost:4000/api/v1/ai/n8n/spam-check",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  sender_email: $('Payload Normalization').first().json.sender_email,\n  subject: $('Payload Normalization').first().json.subject,\n  body: $('Payload Normalization').first().json.body,\n  attachment_name: $('Payload Normalization').first().json.attachment_name || $('Payload Normalization').first().json.filename || ''\n}) }}",
+        "options": {}
       }
     },
     {
@@ -249,25 +259,6 @@
         "jsonBody": "={{ JSON.stringify($('Format Clean Payload').first().json) }}",
         "options": {}
       }
-    },
-    {
-      "id": "f1-node-05-model",
-      "name": "Google Gemini Chat Model (Agent 9)",
-      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
-      "typeVersion": 1,
-      "position": [
-        1240,
-        480
-      ],
-      "credentials": {
-        "googlePalmApi": {
-          "id": "gPALM992b8af9125",
-          "name": "Google Gemini account"
-        }
-      },
-      "parameters": {
-        "modelName": "models/gemini-2.5-flash"
-      }
     }
   ],
   "connections": {
@@ -366,17 +357,6 @@
           {
             "node": "Trigger Workflow 2",
             "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Google Gemini Chat Model (Agent 9)": {
-      "ai_languageModel": [
-        [
-          {
-            "node": "AI Spam & Phishing Classifier Agent",
-            "type": "ai_languageModel",
             "index": 0
           }
         ]

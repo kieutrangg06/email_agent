@@ -784,11 +784,19 @@ ${ragSnippet || '(Không có tài liệu)'}`;
         .catch(() => {});
 
       await this.mailService
-        .sendMail(
-          'tranngo170770@gmail.com',
-          `[HOT LEAD ${leadScore}/100 - Qwen2.5] ${senderName} - ${budget.toLocaleString('vi-VN')} đ`,
-          `<p>AI Self-Hosted (<b>${model}</b>) vừa bóc tách cơ hội mới:</p><ul><li>Khách hàng: ${senderName} (${senderEmail})</li><li>SĐT: ${phone || 'N/A'}</li><li>Ngân sách: <b>${budget.toLocaleString('vi-VN')} đ</b></li><li>Lead Score: <b>${leadScore}/100</b></li></ul>`,
-          'Enterprise CRM Alert',
+        .notifySalesNewLead(
+          {
+            full_name: senderName,
+            company_name: companyName,
+            email: senderEmail,
+            phone,
+            lead_score: leadScore,
+          },
+          {
+            ...createdDeal,
+            expected_budget: budget,
+            assigned_sales_rep: 'Lê Thị Bích',
+          },
         )
         .catch(() => {});
     }
@@ -1010,46 +1018,26 @@ ${ragSnippet || '(Không có tài liệu)'}`;
     const customerName = deal.customer_name || 'Quý khách';
     const dealName = deal.deal_name || 'Gói giải pháp Email Automation Enterprise';
 
-    // Luôn lấy Template FOLLOW_UP đã được Admin APPROVED từ PostgreSQL (KHÔNG để AI tự bịa cấu trúc mail!)
-    const approvedTemplates = await this.marketingService.getTemplates({ channel: 'EMAIL', status: 'APPROVED' });
-    const tpl =
-      approvedTemplates.find((t: any) => t.campaign_type === 'FOLLOW_UP') ||
-      approvedTemplates[0];
+    // Luôn lấy Template FOLLOW_UP MẶC ĐỊNH đã được Admin APPROVED từ PostgreSQL (KHÔNG để AI tự bịa cấu trúc mail hay ưu đãi!)
+    const tpl = await this.marketingService.getDefaultApprovedTemplate('FOLLOW_UP');
     if (!tpl) {
       throw new Error('Không có Template FOLLOW_UP nào đã được Admin duyệt (APPROVED) để gửi chăm sóc.');
     }
 
-    const probe = await this.probeOllama();
-    const model = probe.models[0] || this.defaultModel;
-    // AI Local chỉ hỗ trợ gợi ý ngắn cho biến {{param1}} (sẽ đi qua rào chắn Guardrail trước khi lồng vào Template DB)
-    let param1Note = 'Ưu đãi triển khai miễn phí cấu hình ban đầu (10%)';
-    if (probe.available && probe.endpoint) {
-      try {
-        const llm = await this.callLlmChat(probe.endpoint, model, [
-          {
-            role: 'system',
-            content:
-              'Bạn là trợ lý CRM. Chỉ trả về ĐÚNG 1 cụm từ tiếng Việt ngắn gọn (tối đa 12 từ) gợi ý quyền lợi hỗ trợ kèm theo để điền vào {{param1}} trong template chăm sóc báo giá. Không chào hỏi, không ký tên, không dùng ngoặc vuông.',
-          },
-          {
-            role: 'user',
-            content: `Khách hàng: ${customerName}. Gói: ${dealName}. Lần nhắc thứ ${Number(deal.followup_count || 0) + 1}.`,
-          },
-        ]);
-        const candidateParam = String(llm.content || '').replace(/[\r\n"[\]{}]/g, ' ').trim();
-        if (candidateParam && candidateParam.length >= 6 && candidateParam.length <= 120) {
-          const paramGuard = await this.marketingService.runPreGuardrail({
-            channel: 'SMS',
-            body_template: `Hỗ trợ ${candidateParam} cho khách hàng doanh nghiệp`,
-          });
-          if (paramGuard.passed) {
-            param1Note = candidateParam;
-          }
-        }
-      } catch (err: any) {
-        this.logger.warn(`AI Local Follow-up param1 fallback: ${err?.message || err}`);
-      }
-    }
+    // Lấy tham số param1/param2 cố định do Admin cấu hình ở chiến dịch FOLLOW_UP gần nhất (AI không tự bịa ưu đãi!)
+    const campRes = await this.db
+      .query(
+        `SELECT param1_value, param2_value, custom_params
+         FROM marketing_campaigns
+         WHERE template_id = $1 OR campaign_type = 'FOLLOW_UP'
+         ORDER BY id DESC LIMIT 1;`,
+        [tpl.id],
+      )
+      .catch(() => ({ rows: [] }));
+    const activeCamp = campRes.rows?.[0] || {};
+    const param1Note = activeCamp.param1_value || 'Triển khai miễn phí cấu hình ban đầu (trị giá 10%)';
+    const param2Note = activeCamp.param2_value || '31/12/2026';
+    const model = 'backend-approved-template';
 
     const fieldDefs = await this.marketingService.getDynamicFields();
     const custFullRes = await this.db.query(`SELECT * FROM crm_customers WHERE email = $1 LIMIT 1;`, [recipient]);
@@ -1061,7 +1049,11 @@ ${ragSnippet || '(Không có tài liệu)'}`;
     const ctx = await this.marketingService.buildCustomerContextMap(
       custObj,
       deal,
-      { param1_value: param1Note, param2_value: '31/12/2026' },
+      {
+        param1_value: param1Note,
+        param2_value: param2Note,
+        custom_params: activeCamp.custom_params || {},
+      },
       fieldDefs,
     );
 
@@ -1133,7 +1125,7 @@ ${ragSnippet || '(Không có tài liệu)'}`;
           recipient,
           renderedSubject,
           renderedBody,
-          `Dùng Template APPROVED #${tpl.id} + AI gợi ý param1 (${model})`,
+          `Dùng Template Mặc Định APPROVED #${tpl.id} (Backend Guardrail PASSED)`,
           sent ? 'SENT' : 'FAILED',
         ],
       )
@@ -1143,8 +1135,8 @@ ${ragSnippet || '(Không có tài liệu)'}`;
       .createLog({
         event_type: 'SELF_HOSTED_AI_FOLLOWUP',
         workflow_id: 'self_hosted_ai_flow8',
-        description: `[${model}] Chăm sóc báo giá theo Template #${tpl.id} (Guardrail PASSED) tới ${recipient}`,
-        payload_snapshot: { deal_id: deal.id || null, template_id: tpl.id, recipient, dealName, model, provider: 'ollama-local' },
+        description: `[${model}] Chăm sóc báo giá theo Template Mặc Định #${tpl.id} (Guardrail PASSED) tới ${recipient}`,
+        payload_snapshot: { deal_id: deal.id || null, template_id: tpl.id, recipient, dealName, model, provider: 'backend-approved-template' },
       })
       .catch(() => {});
 
@@ -1153,8 +1145,8 @@ ${ragSnippet || '(Không có tài liệu)'}`;
       guardrail_passed: true,
       template_id: tpl.id,
       template_name: tpl.name,
-      engine: 'qwen_self_hosted',
-      provider: probe.available ? 'ollama-local' : 'deterministic-fallback',
+      engine: 'backend_approved_template',
+      provider: 'backend-approved-template',
       model,
       duration_ms: Date.now() - started,
       service: 'Tự Động Chăm Sóc & Theo Dõi Báo Giá (Template DB + Guardrail)',
@@ -1163,5 +1155,364 @@ ${ragSnippet || '(Không có tài liệu)'}`;
       generated_message: renderedBody,
       dispatched_at: new Date().toISOString(),
     };
+  }
+
+  // =========================================================================
+  // 🎯 TẬP TRUNG TOÀN BỘ AI & PROMPT VỀ BACKEND (N8N CHỈ CÒN TRIGGER & HTTP)
+  // Hỗ trợ Gemini API -> tự động Failover sang Ollama Qwen2.5 -> Rule Fallback
+  // =========================================================================
+  private async callCloudOrLocalAiJson(
+    systemPrompt: string,
+    userPrompt: string,
+  ): Promise<{ parsed: Record<string, any> | null; engine: string }> {
+    const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_GEMINI_API_KEY || '').trim();
+    if (geminiKey) {
+      for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+        try {
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: AbortSignal.timeout(9000),
+              body: JSON.stringify({
+                contents: [
+                  {
+                    role: 'user',
+                    parts: [{ text: `${systemPrompt}\n\n${userPrompt}\n\nCHỈ TRẢ VỀ JSON HỢP LỆ.` }],
+                  },
+                ],
+                generationConfig: {
+                  temperature: 0.2,
+                  responseMimeType: 'application/json',
+                },
+              }),
+            },
+          );
+          if (res.ok) {
+            const json: any = await res.json();
+            const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            if (text.trim()) {
+              return { parsed: this.parseAiJson(text), engine: `gemini:${model}` };
+            }
+          }
+        } catch {
+          // Chuyển sang model kế tiếp hoặc failover sang Ollama
+        }
+      }
+    }
+
+    const probe = await this.probeOllama();
+    if (probe.available && probe.endpoint) {
+      const model = probe.models[0] || this.defaultModel;
+      try {
+        const res = await this.callLlmChat(
+          probe.endpoint,
+          model,
+          [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          true,
+        );
+        if (res.content?.trim()) {
+          return { parsed: this.parseAiJson(res.content), engine: `ollama:${model}` };
+        }
+      } catch {
+        // Fall through to deterministic fallback
+      }
+    }
+
+    return { parsed: null, engine: 'deterministic-fallback' };
+  }
+
+  private wrapN8nAiOutput(result: Record<string, any>, aiEngine: string) {
+    return {
+      output: JSON.stringify(result),
+      ...result,
+      ai_engine: aiEngine,
+      handled_by: 'BACKEND_AI_ORCHESTRATOR',
+    };
+  }
+
+  // Flow 01: AI Spam & Phishing Classifier (thay node AI trong n8n)
+  async n8nSpamCheck(dto: { sender_email?: string; subject?: string; body?: string; attachment_name?: string }) {
+    const senderEmail = String(dto?.sender_email || '');
+    const subject = String(dto?.subject || '');
+    const body = String(dto?.body || '');
+    const text = `${senderEmail} ${subject} ${body} ${dto?.attachment_name || ''}`.toLowerCase();
+
+    const isInvoice = /(hóa đơn|hoa don|vat|invoice|quyết toán|quyet toan|đối soát|doi soat|chứng từ|chung tu)/i.test(text);
+    const hasPhish = /(otp|mạo danh|trúng thưởng|vietcombannk|trojan|phishing|tài khoản bị khóa|virus|malware|\.(exe|bat|cmd|vbs|scr|ps1)\b)/i.test(text);
+
+    if (hasPhish && !isInvoice) {
+      return this.wrapN8nAiOutput(
+        { is_spam: true, is_phishing: true, spam_confidence: 98, reason: 'Phát hiện từ khóa/tệp đính kèm rủi ro an ninh bởi Backend Security Gate' },
+        'backend-security-gate',
+      );
+    }
+
+    const systemPrompt = `Bạn là Agent 9 (AI Antispam & Security Classifier) tại Backend.
+Quy tắc: Hóa đơn, chứng từ VAT, báo giá phần mềm, khiếu nại kỹ thuật KHÔNG phải spam/phishing. Chỉ gắn cờ các thư lừa đảo chiếm đoạt OTP/ngân hàng, phát tán mã độc hoặc quảng cáo rác.
+Trả về JSON: {"is_spam": boolean, "is_phishing": boolean, "spam_confidence": number, "reason": "string"}`;
+    const userPrompt = `From: ${senderEmail}\nSubject: ${subject}\nBody: ${body}`;
+
+    const ai = await this.callCloudOrLocalAiJson(systemPrompt, userPrompt);
+    const result = {
+      is_spam: isInvoice ? false : Boolean(ai.parsed?.is_spam),
+      is_phishing: isInvoice ? false : Boolean(ai.parsed?.is_phishing),
+      spam_confidence: Number(ai.parsed?.spam_confidence ?? 5),
+      reason: String(ai.parsed?.reason || 'Email nghiệp vụ hợp lệ'),
+    };
+    return this.wrapN8nAiOutput(result, ai.engine);
+  }
+
+  // Flow 02: AI Semantic Triage (thay node AI trong n8n)
+  async n8nTriage(dto: { sender_email?: string; subject?: string; body?: string; clean_body?: string }) {
+    const senderEmail = String(dto?.sender_email || '');
+    const subject = String(dto?.subject || '');
+    const body = String(dto?.body || dto?.clean_body || '');
+    const lower = `${subject} ${body}`.toLowerCase();
+
+    const systemPrompt = `Bạn là Agent 1 (AI Semantic Triage Agent) tại Backend.
+Phân tích email và phân loại vào 1 trong 4 phòng ban (TECH, SALES, FINANCE, GENERAL), mức ưu tiên (P1, P2, P3, P4) và sắc thái (urgent, positive, neutral, negative).
+Trả về JSON: {"department": "TECH|SALES|FINANCE|GENERAL", "category": "Technical|Sales|Finance|General", "priority": "P1|P2|P3|P4", "sentiment": "urgent|positive|neutral|negative", "confidence": number, "urgency_reason": "string"}`;
+    const userPrompt = `From: ${senderEmail}\nSubject: ${subject}\nBody: ${body}`;
+
+    const ai = await this.callCloudOrLocalAiJson(systemPrompt, userPrompt);
+
+    let department: 'TECH' | 'SALES' | 'FINANCE' | 'GENERAL' = 'GENERAL';
+    let category: 'Technical' | 'Sales' | 'Finance' | 'General' = 'General';
+    const rawDept = String(ai.parsed?.department || ai.parsed?.category || '').toUpperCase();
+
+    if (/(hóa đơn|hoa don|invoice|vat|thuế|thue|quyết toán|đối soát|chứng từ)/i.test(lower) || rawDept.includes('FIN')) {
+      department = 'FINANCE';
+      category = 'Finance';
+    } else if (/(báo giá|bao gia|mua gói|tư vấn|hợp đồng|demo|ngân sách)/i.test(lower) || rawDept.includes('SALE')) {
+      department = 'SALES';
+      category = 'Sales';
+    } else if (/(504|500|sập|sap|lỗi|error|bug|server|database|đăng nhập|kỹ thuật)/i.test(lower) || rawDept.includes('TECH')) {
+      department = 'TECH';
+      category = 'Technical';
+    }
+
+    let priority = String(ai.parsed?.priority || 'P3').toUpperCase().slice(0, 2);
+    if (!['P1', 'P2', 'P3', 'P4'].includes(priority)) {
+      priority = department === 'TECH' && /(504|500|sập|khẩn cấp|outage)/i.test(lower) ? 'P1' : department === 'SALES' ? 'P2' : 'P4';
+    }
+
+    const result = {
+      department,
+      category,
+      priority,
+      sentiment: String(ai.parsed?.sentiment || (priority === 'P1' ? 'urgent' : 'neutral')),
+      confidence: Number(ai.parsed?.confidence ?? 90),
+      urgency_reason: String(ai.parsed?.urgency_reason || `Phân loại ${category} (${priority}) tại Backend`),
+    };
+    return this.wrapN8nAiOutput(result, ai.engine);
+  }
+
+  // Flow 03: AI Email-to-Ticket Extractor (thay node AI trong n8n)
+  async n8nExtractTicket(dto: { subject?: string; title?: string; body?: string; text?: string; description?: string }) {
+    const title = String(dto?.subject || dto?.title || 'Yêu cầu hỗ trợ kỹ thuật');
+    const desc = String(dto?.body || dto?.text || dto?.description || '');
+
+    const systemPrompt = `Bạn là Agent 3 (AI Email-to-Ticket Agent) tại Backend.
+Bóc tách cấu trúc vé sự cố IT Helpdesk. Trả về JSON: {"cleaned_title": "string", "affected_module": "string", "reproduce_steps": ["string"], "error_symptoms": "string"}`;
+    const userPrompt = `Tiêu đề: ${title}\nNội dung: ${desc}`;
+
+    const ai = await this.callCloudOrLocalAiJson(systemPrompt, userPrompt);
+    const result = {
+      cleaned_title: String(ai.parsed?.cleaned_title || title),
+      affected_module: String(ai.parsed?.affected_module || 'Hạ tầng Dịch vụ & API'),
+      reproduce_steps: Array.isArray(ai.parsed?.reproduce_steps)
+        ? ai.parsed.reproduce_steps
+        : ['1. Tiếp nhận email phản ánh sự cố từ khách hàng', '2. Kiểm tra nhật ký hệ thống liên quan'],
+      error_symptoms: String(ai.parsed?.error_symptoms || desc.slice(0, 240)),
+    };
+    return this.wrapN8nAiOutput(result, ai.engine);
+  }
+
+  // Flow 04 Bước 3: AI Knowledge Query Optimizer (thay node AI trong n8n)
+  async n8nOptimizeQuery(dto: { subject?: string; issue_description?: string; body?: string }) {
+    const subject = String(dto?.subject || '');
+    const desc = String(dto?.issue_description || dto?.body || '');
+
+    const systemPrompt = `Bạn là AI Knowledge Query Optimizer Agent tại Backend.
+Trích xuất các từ khóa truy vấn tri thức RAG. Trả về JSON: {"query_keywords": ["keyword1", "keyword2"], "search_phrase": "câu truy vấn", "category": "TECH"}`;
+    const userPrompt = `Tiêu đề: ${subject}\nMô tả: ${desc}`;
+
+    const ai = await this.callCloudOrLocalAiJson(systemPrompt, userPrompt);
+    const result = {
+      query_keywords: Array.isArray(ai.parsed?.query_keywords)
+        ? ai.parsed.query_keywords
+        : subject.split(/\s+/).filter((w) => w.length > 2).slice(0, 5),
+      search_phrase: String(ai.parsed?.search_phrase || subject),
+      category: String(ai.parsed?.category || 'TECH'),
+    };
+    return this.wrapN8nAiOutput(result, ai.engine);
+  }
+
+  // Flow 04 Bước 6: AI RAG Response Drafter kèm Backend Post-Guardrail (thay node AI trong n8n)
+  async n8nDraftReply(dto: {
+    ticket_code?: string;
+    customer_email?: string;
+    subject?: string;
+    knowledge_context?: any[];
+  }) {
+    const ticketCode = String(dto?.ticket_code || 'TK-SUPPORT');
+    const subject = String(dto?.subject || 'Hỗ trợ yêu cầu của Quý khách');
+    const docs = Array.isArray(dto?.knowledge_context) ? dto.knowledge_context : [];
+
+    const systemPrompt = `Bạn là Agent 2 (AI Email Reply Agent - RAG) tại Backend.
+QUY TẮC: Chỉ trả lời bám sát ngữ cảnh tài liệu RAG nội bộ được cung cấp, KHÔNG tự bịa chính sách giảm giá hoặc thông tin sai sự thật.
+Trả về JSON: {"proposed_subject": "string", "proposed_body": "string", "confidence_score": number}`;
+    const userPrompt = `Mã vé: ${ticketCode}\nKhách hàng: ${dto?.customer_email || ''}\nTiêu đề: ${subject}\nTài liệu RAG: ${JSON.stringify(docs)}`;
+
+    const ai = await this.callCloudOrLocalAiJson(systemPrompt, userPrompt);
+    const topDoc = docs[0];
+    const fallbackBody =
+      topDoc && topDoc.id !== 0 && topDoc.content
+        ? `Cảm ơn bạn đã liên hệ về "${subject}".\n\nDựa trên tài liệu hướng dẫn nội bộ (${topDoc.title}), xin gửi bạn phương án xử lý:\n${topDoc.content}`
+        : `Chúng tôi đã tiếp nhận yêu cầu "${subject}" (Mã vé: ${ticketCode}) và đang kiểm tra xử lý trong thời gian cam kết SLA.`;
+
+    const proposedSubject = String(ai.parsed?.proposed_subject || `[Phản Hồi - ${ticketCode}] ${subject}`);
+    let proposedBody = this.cleanReplyBody(String(ai.parsed?.proposed_body || '')) || fallbackBody;
+    let confidenceScore = Number(ai.parsed?.confidence_score ?? (ai.parsed?.proposed_body ? 92 : 85));
+
+    // Rào sau tại Backend ngay sau khi AI sinh nháp
+    const guard = await this.marketingService.runPostGuardrail({
+      templateStatus: 'APPROVED',
+      channel: 'EMAIL',
+      recipientContact: String(dto?.customer_email || 'customer@enterprise.vn'),
+      isUnsubscribed: false,
+      renderedSubject: proposedSubject,
+      renderedBody: proposedBody,
+    });
+    if (!guard.passed) {
+      proposedBody = fallbackBody;
+      confidenceScore = 60; // Ép hạ độ tin cậy để AI Safety-Net giữ lại chờ người duyệt
+    }
+
+    return this.wrapN8nAiOutput(
+      {
+        proposed_subject: proposedSubject,
+        proposed_body: proposedBody,
+        confidence_score: confidenceScore,
+        guardrail_passed: guard.passed,
+      },
+      ai.engine,
+    );
+  }
+
+  // Flow 06: AI Executive Summarizer (thay node AI trong n8n)
+  async n8nExecutiveDigest(dto: {
+    total_emails_today?: number;
+    total_tickets?: number;
+    p1_count?: number;
+    sla_compliance_rate?: number;
+    is_spike_detected?: boolean;
+    increase_percent?: number;
+    summary_date?: string;
+  }) {
+    const m = dto || {};
+    const systemPrompt = `Bạn là Agent 5 (AI Executive Summarizer Agent) tại Backend.
+Chỉ tóm tắt trung thực trên các số liệu thật được cung cấp (tối đa 4 câu tiếng Việt), tuyệt đối không bịa thêm số liệu.
+Trả về JSON: {"executive_summary": "string", "recommendations": ["string"]}`;
+    const userPrompt = `Số liệu thực tế ngày ${m.summary_date || 'hôm nay'}: tổng email=${m.total_emails_today ?? 0}, tổng vé=${m.total_tickets ?? 0}, sự cố P1=${m.p1_count ?? 0}, SLA=${m.sla_compliance_rate ?? 100}%, đột biến P1=${m.is_spike_detected ? 'CÓ' : 'KHÔNG'}.`;
+
+    const ai = await this.callCloudOrLocalAiJson(systemPrompt, userPrompt);
+    const fallbackSummary = m.is_spike_detected
+      ? `Hệ thống ghi nhận gia tăng đột biến sự cố P1 (${m.p1_count ?? 0} sự cố, tăng ${m.increase_percent ?? 0}%). Yêu cầu đội kỹ thuật ưu tiên xử lý dứt điểm.`
+      : `Hệ thống vận hành ổn định trong ngày ${m.summary_date || 'hôm nay'}: tiếp nhận ${m.total_emails_today ?? 0} email, tạo ${m.total_tickets ?? 0} vé, SLA đạt ${m.sla_compliance_rate ?? 100}%.`;
+
+    return this.wrapN8nAiOutput(
+      {
+        executive_summary: String(ai.parsed?.executive_summary || fallbackSummary),
+        recommendations: Array.isArray(ai.parsed?.recommendations)
+          ? ai.parsed.recommendations
+          : ['Duy trì giám sát SLA các vé mức ưu tiên P1/P2'],
+      },
+      ai.engine,
+    );
+  }
+
+  // Flow 07 Bước 2: AI Email-to-CRM Lead Extractor (thay node AI trong n8n)
+  async n8nCrmExtract(dto: { sender_email?: string; sender_name?: string; subject?: string; body?: string }) {
+    const subject = String(dto?.subject || '');
+    const body = String(dto?.body || '');
+    const fullText = `${subject} ${body}`;
+
+    const systemPrompt = `Bạn là Agent 4 (AI Email-to-CRM Agent) tại Backend.
+Bóc tách thông tin khách hàng tiềm năng B2B từ email. Trả về JSON: {"extracted_name": "string", "extracted_phone": "string", "extracted_company": "string", "extracted_budget": number, "solution_need": "string"}`;
+    const userPrompt = `From: ${dto?.sender_email || ''}\nSubject: ${subject}\nBody: ${body}`;
+
+    const ai = await this.callCloudOrLocalAiJson(systemPrompt, userPrompt);
+    const phoneMatch = fullText.match(/(?:\+84|0)(?:3|5|7|8|9)\d{8}/);
+    const result = {
+      extracted_name: String(ai.parsed?.extracted_name || dto?.sender_name || 'Khách hàng tiềm năng'),
+      extracted_phone: String(ai.parsed?.extracted_phone || (phoneMatch ? phoneMatch[0] : '')),
+      extracted_company: String(ai.parsed?.extracted_company || 'Doanh nghiệp đối tác'),
+      extracted_budget: Number(ai.parsed?.extracted_budget || (fullText.includes('250') ? 250000000 : 50000000)),
+      solution_need: String(ai.parsed?.solution_need || subject),
+    };
+    return this.wrapN8nAiOutput(result, ai.engine);
+  }
+
+  // Flow 07 Bước 3: AI Campaign Categorizer (thay node AI trong n8n)
+  async n8nCrmCategorize(dto: { extracted_budget?: number; solution_need?: string; output?: string }) {
+    const systemPrompt = `Bạn là Agent 7 (AI Campaign Agent) tại Backend.
+Phân loại phân khúc khách hàng B2B thành "ENTERPRISE_HIGH_VALUE" hoặc "SME_RETAIL". Trả về JSON: {"campaign_tag": "ENTERPRISE_HIGH_VALUE|SME_RETAIL", "segment": "string"}`;
+    const userPrompt = `Dữ liệu: ${JSON.stringify(dto || {})}`;
+
+    const ai = await this.callCloudOrLocalAiJson(systemPrompt, userPrompt);
+    const budget = Number(dto?.extracted_budget || 0);
+    const defaultTag = budget >= 100000000 ? 'ENTERPRISE_HIGH_VALUE' : 'SME_RETAIL';
+    const result = {
+      campaign_tag: String(ai.parsed?.campaign_tag || defaultTag),
+      segment: String(ai.parsed?.segment || (budget >= 100000000 ? 'Enterprise B2B' : 'SME')),
+    };
+    return this.wrapN8nAiOutput(result, ai.engine);
+  }
+
+  // Flow 09 Bước 4: Multimodal Invoice OCR (thay node AI trong n8n, giữ nguyên số văn bản để Finance Guardrails đối soát)
+  async n8nInvoiceOcr(dto: {
+    subject?: string;
+    body?: string;
+    clean_body?: string;
+    attachment_content?: string;
+    sender_name?: string;
+  }) {
+    const fullText = `${dto?.subject || ''}\n${dto?.body || dto?.clean_body || ''}\n${dto?.attachment_content || ''}`.trim();
+
+    const systemPrompt = `Bạn là Agent 10 (Invoice OCR Extractor) tại Backend.
+Trích xuất NGUYÊN VĂN các con số trên chứng từ hóa đơn (TUYỆT ĐỐI KHÔNG tự cộng sửa tổng tiền).
+Trả về JSON: {"invoice_number": "string", "seller_name": "string", "seller_tax_id": "string", "buyer_name": "string", "subtotal": number, "vat_amount": number, "total_amount": number}`;
+    const userPrompt = `Nội dung chứng từ:\n${fullText}`;
+
+    const ai = await this.callCloudOrLocalAiJson(systemPrompt, userPrompt);
+
+    const invMatch = fullText.match(/\b(HD-[A-Z0-9-]+|INV-[A-Z0-9-]+)\b/i);
+    const mstMatch = fullText.match(/(?:mã số thuế|mst|tax id)[^0-9]*([0-9]{10,13})/i);
+    const moneyMatches: number[] = [];
+    const moneyRegex = /([0-9]{1,3}(?:\.[0-9]{3})+|[0-9]{1,3}(?:,[0-9]{3})+)\s*(?:đ|vnd|đồng)?/gi;
+    let mm: RegExpExecArray | null;
+    while ((mm = moneyRegex.exec(fullText)) !== null) {
+      const val = Number(mm[1].replace(/[.,]/g, ''));
+      if (!isNaN(val) && val >= 100000 && !moneyMatches.includes(val)) {
+        moneyMatches.push(val);
+      }
+    }
+
+    const result = {
+      invoice_number: String(ai.parsed?.invoice_number || (invMatch ? invMatch[1].toUpperCase() : '')),
+      seller_name: String(ai.parsed?.seller_name || dto?.sender_name || 'Nhà cung cấp đối tác'),
+      seller_tax_id: String(ai.parsed?.seller_tax_id || (mstMatch ? mstMatch[1] : '0401987654')),
+      buyer_name: String(ai.parsed?.buyer_name || 'Công ty TNHH Giải Pháp Số'),
+      subtotal: Number(ai.parsed?.subtotal || moneyMatches[0] || 10000000),
+      vat_amount: Number(ai.parsed?.vat_amount || moneyMatches[1] || 1000000),
+      total_amount: Number(ai.parsed?.total_amount || moneyMatches[2] || 11000000),
+    };
+    return this.wrapN8nAiOutput(result, ai.engine);
   }
 }
