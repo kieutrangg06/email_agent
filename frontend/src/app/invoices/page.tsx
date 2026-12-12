@@ -19,6 +19,12 @@ interface Invoice {
   discrepancy: number;
   is_math_valid: boolean;
   math_status: string;
+  vat_rate_pct?: number;
+  guardrail_passed?: boolean;
+  guardrail_issues?: string[];
+  approval_status?: 'PENDING_REVIEW' | 'APPROVED_FOR_PAYMENT' | 'REJECTED';
+  approved_by?: string | null;
+  rejection_reason?: string | null;
   file_storage_path: string;
   created_at: string;
 }
@@ -39,6 +45,49 @@ export default function InvoicesPage() {
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'VALIDATED' | 'DISCREPANCY_FLAGGED'>('ALL');
   const [search, setSearch] = useState('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [busyInvoiceId, setBusyInvoiceId] = useState<number | null>(null);
+
+  const handleApproveInvoice = async (inv: Invoice) => {
+    setBusyInvoiceId(inv.id);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/finance/invoices/${inv.id}/approve`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approved_by: 'Kế toán trưởng (Admin)' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.message || 'Guardrail chặn duyệt thanh toán hóa đơn sai lệch!');
+        return;
+      }
+      showToast(`Đã phê duyệt giải ngân hóa đơn ${inv.invoice_number}!`);
+      await fetchData();
+    } finally {
+      setBusyInvoiceId(null);
+    }
+  };
+
+  const handleRejectInvoice = async (inv: Invoice) => {
+    setBusyInvoiceId(inv.id);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/finance/invoices/${inv.id}/reject`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          reason: inv.guardrail_issues?.length
+            ? inv.guardrail_issues.join(' | ')
+            : 'Kế toán trưởng từ chối thanh toán — yêu cầu nhà cung cấp kiểm tra và xuất lại hóa đơn.',
+          rejected_by: 'Kế toán trưởng (Admin)',
+        }),
+      });
+      if (res.ok) {
+        showToast(`Đã từ chối hóa đơn ${inv.invoice_number} và ghi nhật ký kiểm toán.`);
+        await fetchData();
+      }
+    } finally {
+      setBusyInvoiceId(null);
+    }
+  };
 
 
 
@@ -215,8 +264,8 @@ export default function InvoicesPage() {
                   <th className="px-5 py-3.5">Khách Hàng Nhận</th>
                   <th className="px-5 py-3.5">Tiền Hàng / VAT</th>
                   <th className="px-5 py-3.5">Tổng Thanh Toán</th>
-                  <th className="px-5 py-3.5">Kiểm Toán Số Học</th>
-                  <th className="px-5 py-3.5">Tệp Gốc</th>
+                  <th className="px-5 py-3.5">Guardrail &amp; Kiểm Toán</th>
+                  <th className="px-5 py-3.5">Kế Toán Phê Duyệt</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -228,7 +277,7 @@ export default function InvoicesPage() {
                   </tr>
                 ) : (
                   filteredInvoices.map((inv) => {
-                    const isOk = inv.math_status === 'VALIDATED';
+                    const isOk = inv.math_status === 'VALIDATED' && inv.guardrail_passed !== false;
                     return (
                       <tr key={inv.id} className="hover:bg-rose-50/20 transition">
                         <td className="px-5 py-4">
@@ -247,13 +296,15 @@ export default function InvoicesPage() {
                         </td>
                         <td className="px-5 py-4 text-xs font-mono">
                           <div>Hàng: {Number(inv.subtotal).toLocaleString('vi-VN')} đ</div>
-                          <div className="text-slate-400">VAT: {Number(inv.vat_amount).toLocaleString('vi-VN')} đ</div>
+                          <div className="text-slate-400">
+                            VAT ({inv.vat_rate_pct ?? 10}%): {Number(inv.vat_amount).toLocaleString('vi-VN')} đ
+                          </div>
                         </td>
                         <td className="px-5 py-4">
                           <div className="font-bold text-slate-900 font-mono">
                             {Number(inv.total_amount).toLocaleString('vi-VN')} VNĐ
                           </div>
-                          {!isOk && inv.discrepancy > 0 && (
+                          {inv.discrepancy > 1 && (
                             <div className="text-xs text-rose-600 font-bold mt-0.5">
                               Lệch: {Number(inv.discrepancy).toLocaleString('vi-VN')} đ
                             </div>
@@ -262,18 +313,61 @@ export default function InvoicesPage() {
                         <td className="px-5 py-4">
                           {isOk ? (
                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                              <CheckCircle2 className="w-3.5 h-3.5" /> Khớp 100%
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Đạt Guardrail (Khớp 100%)
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                              <XCircle className="w-3.5 h-3.5" /> Sai lệch số học
-                            </span>
+                            <div className="space-y-1">
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                                <XCircle className="w-3.5 h-3.5" /> Chặn Guardrail
+                              </span>
+                              {inv.guardrail_issues && inv.guardrail_issues.length > 0 && (
+                                <div className="text-[11px] text-rose-600 max-w-xs leading-snug">
+                                  {inv.guardrail_issues[0]}
+                                </div>
+                              )}
+                            </div>
                           )}
                         </td>
                         <td className="px-5 py-4 text-xs">
-                          <span className="text-slate-400 font-mono text-[11px] block truncate max-w-[140px]" title={inv.file_storage_path}>
-                            {inv.file_storage_path.split('/').pop() || 'storage.pdf'}
-                          </span>
+                          {inv.approval_status === 'APPROVED_FOR_PAYMENT' ? (
+                            <div>
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 font-bold text-[11px]">
+                                <ShieldCheck className="w-3.5 h-3.5" /> Đã Duyệt Thanh Toán
+                              </span>
+                              {inv.approved_by && (
+                                <div className="text-[10px] text-slate-400 mt-1">{inv.approved_by}</div>
+                              )}
+                            </div>
+                          ) : inv.approval_status === 'REJECTED' ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 font-bold text-[11px]">
+                              <XCircle className="w-3.5 h-3.5" /> Đã Từ Chối
+                            </span>
+                          ) : (
+                            <div className="flex flex-col gap-1.5">
+                              <span className="text-[11px] font-semibold text-amber-700">⏳ Chờ Kế toán duyệt</span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  onClick={() => handleApproveInvoice(inv)}
+                                  disabled={busyInvoiceId === inv.id}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                                    isOk
+                                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                      : 'bg-slate-200 hover:bg-rose-100 text-slate-600'
+                                  }`}
+                                  title={isOk ? 'Phê duyệt thanh toán hóa đơn này' : 'Bấm thử để thấy Backend Guardrail chặn duyệt hóa đơn lỗi'}
+                                >
+                                  Duyệt Chi
+                                </button>
+                                <button
+                                  onClick={() => handleRejectInvoice(inv)}
+                                  disabled={busyInvoiceId === inv.id}
+                                  className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold transition cursor-pointer"
+                                >
+                                  Từ Chối
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );

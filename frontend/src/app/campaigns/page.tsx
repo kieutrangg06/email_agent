@@ -1,0 +1,1594 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import { API_BASE_URL } from '../../lib/api';
+import {
+  Megaphone,
+  Layers,
+  Variable,
+  ShieldCheck,
+  ShieldAlert,
+  Sparkles,
+  CheckCircle2,
+  XCircle,
+  Send,
+  Eye,
+  Plus,
+  RefreshCw,
+  Clock,
+  Zap,
+  Trash2,
+  Edit3,
+  Mail,
+  MessageSquare,
+  SendHorizontal,
+  X,
+} from 'lucide-react';
+
+interface DynamicField {
+  id: number;
+  field_key: string;
+  label: string;
+  description: string;
+  source_type: string;
+  source_column: string;
+  fallback_value: string;
+  is_required: boolean;
+}
+
+interface MarketingTemplate {
+  id: number;
+  name: string;
+  channel: 'EMAIL' | 'SMS' | 'ZALO' | 'TELEGRAM';
+  campaign_type: string;
+  subject_template: string | null;
+  body_template: string;
+  used_fields: string[];
+  status: 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
+  ai_score: number | null;
+  ai_content_score: number | null;
+  ai_timing_score: number | null;
+  ai_audience_score: number | null;
+  ai_evaluation_notes: string | null;
+  guardrail_passed: boolean;
+  guardrail_issues: string[];
+  approved_by: string | null;
+  approved_at: string | null;
+  rejection_reason: string | null;
+  created_by: string | null;
+  updated_at: string;
+}
+
+interface MarketingCampaign {
+  id: number;
+  name: string;
+  campaign_type: string;
+  channel: string;
+  template_id: number;
+  template_name?: string;
+  template_status?: string;
+  template_ai_score?: number;
+  target_segment: string;
+  scheduled_at: string;
+  param1_value: string;
+  param2_value: string;
+  status: string;
+  ai_readiness_score: number | null;
+  ai_readiness_notes: string | null;
+  total_recipients: number;
+  sent_count: number;
+  blocked_count: number;
+  triggered_by: string;
+  last_executed_at: string | null;
+}
+
+interface DispatchLog {
+  id: number;
+  campaign_id: number;
+  campaign_name?: string;
+  template_name?: string;
+  customer_name: string;
+  recipient_contact: string;
+  channel: string;
+  rendered_subject: string;
+  rendered_body: string;
+  guardrail_status: 'PASSED' | 'BLOCKED';
+  guardrail_reason: string;
+  delivery_status: string;
+  triggered_by: string;
+  created_at: string;
+}
+
+interface GuardrailRule {
+  id: number;
+  rule_code: string;
+  rule_name: string;
+  rule_type: string;
+  pattern_value: string;
+  channel_scope: string;
+  severity: string;
+  description: string;
+  is_active: boolean;
+}
+
+const CHANNEL_META: Record<string, { label: string; color: string }> = {
+  EMAIL: { label: 'Email', color: 'bg-blue-100 text-blue-700 border-blue-200' },
+  SMS: { label: 'SMS', color: 'bg-emerald-100 text-emerald-700 border-emerald-200' },
+  ZALO: { label: 'Zalo OA', color: 'bg-sky-100 text-sky-700 border-sky-200' },
+  TELEGRAM: { label: 'Telegram', color: 'bg-indigo-100 text-indigo-700 border-indigo-200' },
+};
+
+const CAMPAIGN_TYPE_LABELS: Record<string, string> = {
+  CHRISTMAS: 'Giáng Sinh',
+  NEW_YEAR: 'Chúc Mừng Năm Mới',
+  HEALTH_CARE: 'Chăm Sóc Sức Khỏe',
+  FOLLOW_UP: 'Chăm Sóc Báo Giá',
+  PROMOTION: 'Ưu Đãi / Khuyến Mãi',
+};
+
+export default function CampaignsPage() {
+  const [activeTab, setActiveTab] = useState<'templates' | 'fields' | 'campaigns' | 'logs' | 'rules'>('templates');
+  const [templates, setTemplates] = useState<MarketingTemplate[]>([]);
+  const [dynamicFields, setDynamicFields] = useState<DynamicField[]>([]);
+  const [campaigns, setCampaigns] = useState<MarketingCampaign[]>([]);
+  const [dispatchLogs, setDispatchLogs] = useState<DispatchLog[]>([]);
+  const [guardrailRules, setGuardrailRules] = useState<GuardrailRule[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // New Guardrail Rule State
+  const [newRuleName, setNewRuleName] = useState('');
+  const [newRuleType, setNewRuleType] = useState('FORBIDDEN_REGEX');
+  const [newRulePattern, setNewRulePattern] = useState('');
+  const [newRuleScope, setNewRuleScope] = useState('ALL');
+  const [newRuleDesc, setNewRuleDesc] = useState('');
+
+  // Filters
+  const [channelFilter, setChannelFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+
+  // Template Modal State
+  const [showTplModal, setShowTplModal] = useState(false);
+  const [editingTplId, setEditingTplId] = useState<number | null>(null);
+  const [tplName, setTplName] = useState('');
+  const [tplChannel, setTplChannel] = useState<'EMAIL' | 'SMS' | 'ZALO' | 'TELEGRAM'>('EMAIL');
+  const [tplType, setTplType] = useState('CHRISTMAS');
+  const [tplSubject, setTplSubject] = useState('');
+  const [tplBody, setTplBody] = useState('');
+  const [tplGoal, setTplGoal] = useState('');
+  const [isSuggesting, setIsSuggesting] = useState(false);
+  const [isSavingTpl, setIsSavingTpl] = useState(false);
+  const [liveGuardrail, setLiveGuardrail] = useState<{ passed: boolean; issues: string[] } | null>(null);
+
+  // New Dynamic Field State
+  const [newFieldKey, setNewFieldKey] = useState('');
+  const [newFieldLabel, setNewFieldLabel] = useState('');
+  const [newFieldSource, setNewFieldSource] = useState('CAMPAIGN_PARAM');
+  const [newFieldFallback, setNewFieldFallback] = useState('');
+
+  // New Campaign State
+  const [campName, setCampName] = useState('');
+  const [campTemplateId, setCampTemplateId] = useState<number | ''>('');
+  const [campSegment, setCampSegment] = useState('ALL');
+  const [campParam1, setCampParam1] = useState('Ưu đãi 15% khách hàng thân thiết');
+  const [campParam2, setCampParam2] = useState('31/12/2026');
+  const [campSchedule, setCampSchedule] = useState('2026-12-20T09:00');
+  const [isCreatingCamp, setIsCreatingCamp] = useState(false);
+
+  // Preview Modal State
+  const [previewModalData, setPreviewModalData] = useState<any | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 4500);
+  };
+
+  const fetchAll = async () => {
+    setLoading(true);
+    try {
+      const [tRes, fRes, cRes, lRes, rRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/v1/marketing/templates`).then((r) => (r.ok ? r.json() : [])),
+        fetch(`${API_BASE_URL}/api/v1/marketing/dynamic-fields`).then((r) => (r.ok ? r.json() : [])),
+        fetch(`${API_BASE_URL}/api/v1/marketing/campaigns`).then((r) => (r.ok ? r.json() : [])),
+        fetch(`${API_BASE_URL}/api/v1/marketing/dispatch-logs`).then((r) => (r.ok ? r.json() : [])),
+        fetch(`${API_BASE_URL}/api/v1/marketing/guardrail-rules`).then((r) => (r.ok ? r.json() : [])),
+      ]);
+      setTemplates(Array.isArray(tRes) ? tRes : []);
+      setDynamicFields(Array.isArray(fRes) ? fRes : []);
+      setCampaigns(Array.isArray(cRes) ? cRes : []);
+      setDispatchLogs(Array.isArray(lRes) ? lRes : []);
+      setGuardrailRules(Array.isArray(rRes) ? rRes : []);
+    } catch {
+      showToast('Không thể tải dữ liệu phân hệ Template & Chiến Dịch từ Backend.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAll();
+  }, []);
+
+  const approvedTemplates = templates.filter((t) => t.status === 'APPROVED');
+
+  const filteredTemplates = templates.filter((t) => {
+    const matchChan = channelFilter === 'ALL' ? true : t.channel === channelFilter;
+    const matchSt = statusFilter === 'ALL' ? true : t.status === statusFilter;
+    return matchChan && matchSt;
+  });
+
+  const openCreateModal = () => {
+    setEditingTplId(null);
+    setTplName('');
+    setTplChannel('EMAIL');
+    setTplType('CHRISTMAS');
+    setTplSubject('');
+    setTplBody('');
+    setTplGoal('');
+    setLiveGuardrail(null);
+    setShowTplModal(true);
+  };
+
+  const openEditModal = (t: MarketingTemplate) => {
+    setEditingTplId(t.id);
+    setTplName(t.name);
+    setTplChannel(t.channel);
+    setTplType(t.campaign_type);
+    setTplSubject(t.subject_template || '');
+    setTplBody(t.body_template);
+    setTplGoal('');
+    setLiveGuardrail(null);
+    setShowTplModal(true);
+  };
+
+  const insertFieldToken = (key: string) => {
+    setTplBody((prev) => `${prev}${prev.endsWith(' ') || prev === '' ? '' : ' '}{{${key}}}`);
+  };
+
+  const handleAiSuggestDraft = async () => {
+    setIsSuggesting(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/marketing/templates/ai-suggest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channel: tplChannel, campaign_type: tplType, goal: tplGoal }),
+      });
+      const data = await res.json();
+      if (data.body_template) {
+        if (tplChannel === 'EMAIL' && data.subject_template) setTplSubject(data.subject_template);
+        setTplBody(data.body_template);
+        if (!tplName.trim()) {
+          setTplName(`Mẫu ${CHANNEL_META[tplChannel]?.label || tplChannel} - ${CAMPAIGN_TYPE_LABELS[tplType] || tplType}`);
+        }
+        setLiveGuardrail(data.guardrail_preview || null);
+        showToast('AI đã gợi ý bản nháp! Vui lòng kiểm tra, chỉnh sửa rồi lưu để Admin phê duyệt.');
+      }
+    } catch {
+      showToast('Lỗi gọi API gợi ý bản nháp.');
+    } finally {
+      setIsSuggesting(false);
+    }
+  };
+
+  const handleCheckPreGuardrail = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/marketing/templates/check-guardrail`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channel: tplChannel,
+          subject_template: tplSubject,
+          body_template: tplBody,
+        }),
+      });
+      const data = await res.json();
+      setLiveGuardrail(data);
+    } catch {
+      showToast('Không thể kiểm tra Guardrail.');
+    }
+  };
+
+  const handleSaveTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingTpl(true);
+    try {
+      const url = editingTplId
+        ? `${API_BASE_URL}/api/v1/marketing/templates/${editingTplId}`
+        : `${API_BASE_URL}/api/v1/marketing/templates`;
+      const method = editingTplId ? 'PUT' : 'POST';
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: tplName,
+          channel: tplChannel,
+          campaign_type: tplType,
+          subject_template: tplChannel === 'EMAIL' ? tplSubject : null,
+          body_template: tplBody,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.message || 'Lưu Template thất bại');
+        return;
+      }
+      setShowTplModal(false);
+      showToast(editingTplId ? 'Đã cập nhật Template (chuyển về Chờ duyệt lại)!' : 'Đã lưu Template mới ở trạng thái Nháp!');
+      await fetchAll();
+    } finally {
+      setIsSavingTpl(false);
+    }
+  };
+
+  const handleScoreTemplate = async (id: number) => {
+    setBusyId(`score-${id}`);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/marketing/templates/${id}/score`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target_segment: 'VIP_80', scheduled_at: '2026-12-20T09:00:00' }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showToast(`AI đã chấm điểm Template #${id}: ${data.ai_score}/100 (Guardrail: ${data.guardrail_passed ? 'ĐẠT' : 'CẦN SỬA'})`);
+        await fetchAll();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleApproveTemplate = async (id: number) => {
+    setBusyId(`approve-${id}`);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/marketing/templates/${id}/approve`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approved_by: 'Admin (Mai Hương Lan)' }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.message || 'Guardrail chặn phê duyệt!');
+        return;
+      }
+      showToast(`Admin đã phê duyệt Template #${id} — sẵn sàng gắn vào chiến dịch!`);
+      await fetchAll();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRejectTemplate = async (id: number) => {
+    setBusyId(`reject-${id}`);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/marketing/templates/${id}/reject`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'Admin yêu cầu chỉnh sửa lại giọng văn và biến động trước khi phát hành.' }),
+      });
+      if (res.ok) {
+        showToast(`Đã từ chối Template #${id}.`);
+        await fetchAll();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleAddDynamicField = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newFieldKey.trim() || !newFieldLabel.trim()) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/marketing/dynamic-fields`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          field_key: newFieldKey,
+          label: newFieldLabel,
+          source_type: newFieldSource,
+          source_column: newFieldKey,
+          fallback_value: newFieldFallback,
+        }),
+      });
+      if (res.ok) {
+        setNewFieldKey('');
+        setNewFieldLabel('');
+        setNewFieldFallback('');
+        showToast('Đã lưu biến động mới vào Database!');
+        await fetchAll();
+      }
+    } catch {
+      showToast('Lỗi thêm biến động.');
+    }
+  };
+
+  const handleDeleteDynamicField = async (id: number) => {
+    await fetch(`${API_BASE_URL}/api/v1/marketing/dynamic-fields/${id}`, { method: 'DELETE' });
+    showToast('Đã xóa biến động khỏi DB.');
+    await fetchAll();
+  };
+
+  const handleAddGuardrailRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newRuleName.trim() || !newRulePattern.trim()) return;
+    const res = await fetch(`${API_BASE_URL}/api/v1/marketing/guardrail-rules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rule_name: newRuleName,
+        rule_type: newRuleType,
+        pattern_value: newRulePattern,
+        channel_scope: newRuleScope,
+        description: newRuleDesc,
+      }),
+    });
+    if (res.ok) {
+      setNewRuleName('');
+      setNewRulePattern('');
+      setNewRuleDesc('');
+      showToast('Đã lưu luật Rào chắn mới vào Database!');
+      await fetchAll();
+    }
+  };
+
+  const handleToggleRule = async (id: number) => {
+    const res = await fetch(`${API_BASE_URL}/api/v1/marketing/guardrail-rules/${id}/toggle`, { method: 'PATCH' });
+    if (res.ok) {
+      showToast('Đã cập nhật trạng thái bật/tắt luật Rào chắn.');
+      await fetchAll();
+    }
+  };
+
+  const handleDeleteRule = async (id: number) => {
+    await fetch(`${API_BASE_URL}/api/v1/marketing/guardrail-rules/${id}`, { method: 'DELETE' });
+    showToast('Đã xóa luật Rào chắn.');
+    await fetchAll();
+  };
+
+  const handleCreateCampaign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!campName.trim() || !campTemplateId) {
+      showToast('Vui lòng nhập tên chiến dịch và chọn 1 Template đã được Admin duyệt.');
+      return;
+    }
+    setIsCreatingCamp(true);
+    try {
+      const tpl = approvedTemplates.find((t) => t.id === Number(campTemplateId));
+      const res = await fetch(`${API_BASE_URL}/api/v1/marketing/campaigns`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: campName,
+          campaign_type: tpl?.campaign_type || 'PROMOTION',
+          template_id: Number(campTemplateId),
+          target_segment: campSegment,
+          scheduled_at: campSchedule,
+          param1_value: campParam1,
+          param2_value: campParam2,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.message || 'Không thể tạo chiến dịch.');
+        return;
+      }
+      setCampName('');
+      showToast('Đã tạo chiến dịch mới gắn với Template đã phê duyệt!');
+      await fetchAll();
+    } finally {
+      setIsCreatingCamp(false);
+    }
+  };
+
+  const handlePreviewCampaign = async (id: number) => {
+    setBusyId(`preview-${id}`);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/marketing/campaigns/${id}/preview`, { method: 'POST' });
+      const data = await res.json();
+      if (res.ok) setPreviewModalData(data);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleExecuteCampaign = async (id: number) => {
+    setBusyId(`exec-${id}`);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/marketing/campaigns/${id}/execute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ triggered_by: 'ADMIN_WEB' }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.message || 'Guardrail chặn chạy chiến dịch!');
+        return;
+      }
+      showToast(`Backend đã thực thi xong: Gửi ${data.sent_count}/${data.total_recipients} khách, Guardrail chặn ${data.blocked_count}!`);
+      await fetchAll();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleTriggerViaN8n = async (id: number) => {
+    setBusyId(`n8n-${id}`);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/marketing/campaigns/${id}/trigger-via-n8n`, {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showToast(
+          data.n8n_trigger_reached
+            ? 'Đã kích hoạt qua n8n Trigger ➔ n8n đang gọi ngược về Backend xử lý Guardrail & gửi đi!'
+            : `n8n Trigger chưa bật, Backend đã thực thi dự phòng: Gửi ${data.sent_count} khách!`,
+        );
+        setTimeout(() => fetchAll(), 2500);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const formatStatusBadge = (status: string) => {
+    if (status === 'APPROVED') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">
+          <CheckCircle2 className="w-3.5 h-3.5" /> Đã Duyệt
+        </span>
+      );
+    }
+    if (status === 'PENDING_APPROVAL') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-700 border border-amber-200">
+          <Clock className="w-3.5 h-3.5" /> Chờ Admin Duyệt
+        </span>
+      );
+    }
+    if (status === 'REJECTED') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-700 border border-rose-200">
+          <XCircle className="w-3.5 h-3.5" /> Đã Từ Chối
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200">
+        Bản Nháp (Draft)
+      </span>
+    );
+  };
+
+  const passedLogCount = dispatchLogs.filter((l) => l.guardrail_status === 'PASSED').length;
+  const blockedLogCount = dispatchLogs.filter((l) => l.guardrail_status === 'BLOCKED').length;
+
+  return (
+    <div className="space-y-6">
+      {/* Toast */}
+      {toast && (
+        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white text-sm px-4 py-3 rounded-xl shadow-xl border border-blue-500/40 flex items-center gap-2 max-w-md">
+          <span className="w-2 h-2 rounded-full bg-blue-400 shrink-0"></span>
+          <span>{toast}</span>
+        </div>
+      )}
+
+      {/* Header */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-blue-100 shadow-sm">
+        <div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1 className="text-2xl font-bold text-slate-900">Quản Trị Kho Template Đa Kênh &amp; Chiến Dịch</h1>
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+              Backend + DB làm chủ &bull; n8n chỉ làm Trigger
+            </span>
+          </div>
+          <p className="text-sm text-slate-500 mt-1">
+            Quản lý mẫu Email / SMS / Zalo / Telegram, biến động Dynamic Fields, AI chấm điểm (Scoring), bộ rào chắn Guardrails và Admin kiểm duyệt trước khi gửi.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={openCreateModal}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs sm:text-sm font-bold transition shadow-md shadow-blue-200 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Tạo Template Mới</span>
+          </button>
+          <button
+            onClick={fetchAll}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs sm:text-sm font-medium transition cursor-pointer"
+          >
+            <RefreshCw className={`w-4 h-4 text-blue-500 ${loading ? 'animate-spin' : ''}`} />
+            <span>Làm Mới</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Stat Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white p-5 rounded-2xl border border-blue-100/70 shadow-sm">
+          <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Kho Template Đa Kênh</div>
+          <div className="text-2xl font-black text-slate-900 mt-2">{templates.length}</div>
+          <div className="text-xs text-slate-500 mt-1">Email &bull; SMS &bull; Zalo &bull; Telegram</div>
+        </div>
+        <div className="bg-white p-5 rounded-2xl border border-emerald-100/70 shadow-sm">
+          <div className="text-xs font-semibold text-emerald-600 uppercase tracking-wider">Đã Được Admin Duyệt</div>
+          <div className="text-2xl font-black text-emerald-600 mt-2">
+            {approvedTemplates.length}{' '}
+            <span className="text-xs font-semibold text-amber-600">
+              / {templates.filter((t) => t.status === 'PENDING_APPROVAL').length} chờ duyệt
+            </span>
+          </div>
+          <div className="text-xs text-slate-400 mt-1">Chỉ mẫu APPROVED mới được phát hành</div>
+        </div>
+        <div className="bg-white p-5 rounded-2xl border border-indigo-100/70 shadow-sm">
+          <div className="text-xs font-semibold text-indigo-600 uppercase tracking-wider">Biến Động (Dynamic Fields)</div>
+          <div className="text-2xl font-black text-indigo-700 mt-2">{dynamicFields.length}</div>
+          <div className="text-xs text-slate-400 mt-1">Ánh xạ trực tiếp từ PostgreSQL</div>
+        </div>
+        <div className="bg-white p-5 rounded-2xl border border-rose-100/70 shadow-sm">
+          <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Guardrails &amp; Phát Hành</div>
+          <div className="text-2xl font-black text-slate-900 mt-2">
+            <span className="text-emerald-600">{passedLogCount}</span>{' '}
+            <span className="text-sm font-normal text-slate-400">đạt /</span>{' '}
+            <span className="text-rose-600">{blockedLogCount}</span>{' '}
+            <span className="text-sm font-normal text-slate-400">chặn</span>
+          </div>
+          <div className="text-xs text-slate-400 mt-1">Kiểm soát rào trước &amp; rào sau tại Backend</div>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200">
+        <div className="flex items-center gap-4 overflow-x-auto">
+          <button
+            onClick={() => setActiveTab('templates')}
+            className={`pb-3 font-semibold text-sm transition border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'templates' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Layers className="w-4 h-4" />
+            <span>1. Kho Template Đa Kênh ({templates.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('fields')}
+            className={`pb-3 font-semibold text-sm transition border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'fields' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Variable className="w-4 h-4" />
+            <span>2. Biến Động Dynamic Fields ({dynamicFields.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('campaigns')}
+            className={`pb-3 font-semibold text-sm transition border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'campaigns' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Megaphone className="w-4 h-4" />
+            <span>3. Chiến Dịch &amp; Xem Trước ({campaigns.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('logs')}
+            className={`pb-3 font-semibold text-sm transition border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'logs' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>4. Nhật Ký Gửi ({dispatchLogs.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('rules')}
+            className={`pb-3 font-semibold text-sm transition border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'rules' ? 'border-rose-600 text-rose-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <ShieldAlert className="w-4 h-4" />
+            <span>5. Luật Rào Chắn ({guardrailRules.filter((r) => r.is_active).length}/{guardrailRules.length})</span>
+          </button>
+        </div>
+      </div>
+
+      {/* TAB 1: MULTI-CHANNEL TEMPLATES */}
+      {activeTab === 'templates' && (
+        <div className="space-y-4">
+          {/* Filters */}
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200/80">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-xs font-bold text-slate-500 mr-1">Kênh:</span>
+              {['ALL', 'EMAIL', 'SMS', 'ZALO', 'TELEGRAM'].map((ch) => (
+                <button
+                  key={ch}
+                  onClick={() => setChannelFilter(ch)}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    channelFilter === ch ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {ch === 'ALL' ? 'Tất Cả' : CHANNEL_META[ch]?.label || ch}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-xs font-bold text-slate-500 mr-1">Trạng thái:</span>
+              {['ALL', 'APPROVED', 'PENDING_APPROVAL', 'DRAFT', 'REJECTED'].map((st) => (
+                <button
+                  key={st}
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    statusFilter === st ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {st === 'ALL'
+                    ? 'Tất Cả'
+                    : st === 'APPROVED'
+                    ? 'Đã Duyệt'
+                    : st === 'PENDING_APPROVAL'
+                    ? 'Chờ Duyệt'
+                    : st === 'DRAFT'
+                    ? 'Nháp'
+                    : 'Từ Chối'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {filteredTemplates.map((tpl) => {
+              const chMeta = CHANNEL_META[tpl.channel] || CHANNEL_META.EMAIL;
+              return (
+                <div key={tpl.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between gap-4">
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${chMeta.color}`}>
+                            {chMeta.label}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-600">
+                            {CAMPAIGN_TYPE_LABELS[tpl.campaign_type] || tpl.campaign_type}
+                          </span>
+                          {formatStatusBadge(tpl.status)}
+                        </div>
+                        <h3 className="font-bold text-slate-900 text-base mt-2">
+                          #{tpl.id} &bull; {tpl.name}
+                        </h3>
+                      </div>
+                      <button
+                        onClick={() => openEditModal(tpl)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
+                        title="Chỉnh sửa Template"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {tpl.subject_template && (
+                      <div className="text-xs bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2">
+                        <span className="font-bold text-slate-500">Tiêu đề: </span>
+                        <span className="text-slate-800 font-medium">{tpl.subject_template}</span>
+                      </div>
+                    )}
+
+                    <div className="text-xs bg-slate-50/70 border border-slate-200/80 rounded-xl p-3 text-slate-700 whitespace-pre-line font-mono leading-relaxed max-h-40 overflow-y-auto">
+                      {tpl.body_template}
+                    </div>
+
+                    {/* Dynamic fields used */}
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] font-bold text-slate-500">Biến động:</span>
+                      {(tpl.used_fields || []).length === 0 ? (
+                        <span className="text-[11px] text-rose-500 italic">Chưa dùng biến động nào</span>
+                      ) : (
+                        (tpl.used_fields || []).map((f) => (
+                          <span
+                            key={f}
+                            className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-100 text-[11px] font-mono font-semibold"
+                          >
+                            {`{{${f}}}`}
+                          </span>
+                        ))
+                      )}
+                    </div>
+
+                    {/* AI Scoring & Guardrail Box */}
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 text-xs font-bold">
+                          {tpl.guardrail_passed ? (
+                            <span className="inline-flex items-center gap-1 text-emerald-700">
+                              <ShieldCheck className="w-4 h-4" /> Pre-Guardrail: ĐẠT
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-rose-600">
+                              <ShieldAlert className="w-4 h-4" /> Guardrail: Chưa kiểm / Có lỗi
+                            </span>
+                          )}
+                        </div>
+                        {tpl.ai_score !== null && (
+                          <div className="flex items-center gap-1.5 text-xs">
+                            <span className="font-black text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
+                              AI Score: {tpl.ai_score}/100
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              (ND:{tpl.ai_content_score} &bull; Giờ:{tpl.ai_timing_score} &bull; Tệp:{tpl.ai_audience_score})
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {tpl.ai_evaluation_notes && (
+                        <p className="text-xs text-slate-600 leading-relaxed">{tpl.ai_evaluation_notes}</p>
+                      )}
+
+                      {Array.isArray(tpl.guardrail_issues) && tpl.guardrail_issues.length > 0 && (
+                        <ul className="text-xs text-rose-600 list-disc pl-4 space-y-0.5">
+                          {tpl.guardrail_issues.map((iss, i) => (
+                            <li key={i}>{iss}</li>
+                          ))}
+                        </ul>
+                      )}
+
+                      {tpl.approved_by && (
+                        <div className="text-[11px] text-emerald-700 font-medium">
+                          Phê duyệt bởi: <b>{tpl.approved_by}</b>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      onClick={() => handleScoreTemplate(tpl.id)}
+                      disabled={busyId === `score-${tpl.id}`}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>{busyId === `score-${tpl.id}` ? 'Đang chấm...' : 'AI Chấm Điểm & Kiểm Tra'}</span>
+                    </button>
+
+                    {tpl.status !== 'APPROVED' && (
+                      <button
+                        onClick={() => handleApproveTemplate(tpl.id)}
+                        disabled={busyId === `approve-${tpl.id}`}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Admin Duyệt</span>
+                      </button>
+                    )}
+
+                    {tpl.status !== 'REJECTED' && (
+                      <button
+                        onClick={() => handleRejectTemplate(tpl.id)}
+                        disabled={busyId === `reject-${tpl.id}`}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Từ Chối</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: DYNAMIC FIELDS */}
+      {activeTab === 'fields' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="p-4 border-b border-slate-100 bg-slate-50/60">
+              <h3 className="font-bold text-slate-900 text-sm">Danh Mục Biến Động Lưu Trong PostgreSQL</h3>
+              <p className="text-xs text-slate-500">
+                Mọi biến trong Template đều phải khớp bảng này — Backend tự động ánh xạ dữ liệu khách hàng &amp; chặn biến lạ.
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-3">Cú Pháp Biến</th>
+                    <th className="px-4 py-3">Tên Hiển Thị</th>
+                    <th className="px-4 py-3">Nguồn Dữ Liệu</th>
+                    <th className="px-4 py-3">Giá Trị Dự Phòng</th>
+                    <th className="px-4 py-3 text-right">Xóa</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {dynamicFields.map((f) => (
+                    <tr key={f.id} className="hover:bg-blue-50/20">
+                      <td className="px-4 py-3 font-mono font-bold text-indigo-700">{`{{${f.field_key}}}`}</td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-800">{f.label}</div>
+                        <div className="text-[11px] text-slate-400">{f.description}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px]">
+                          {f.source_type}.{f.source_column}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">{f.fallback_value || <span className="text-slate-300">(trống)</span>}</td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          onClick={() => handleDeleteDynamicField(f.id)}
+                          className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                          title="Xóa biến động"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <form onSubmit={handleAddDynamicField} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4 h-fit">
+            <div>
+              <h3 className="font-bold text-slate-900 text-sm">Thêm Biến Động Mới Vào DB</h3>
+              <p className="text-xs text-slate-500 mt-0.5">Khai báo thêm tham số động cho các chiến dịch Marketing mới.</p>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Mã biến (field_key)</label>
+              <input
+                type="text"
+                required
+                placeholder="VD: param3, branch_name"
+                value={newFieldKey}
+                onChange={(e) => setNewFieldKey(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Tên hiển thị</label>
+              <input
+                type="text"
+                required
+                placeholder="VD: Tên chi nhánh hỗ trợ"
+                value={newFieldLabel}
+                onChange={(e) => setNewFieldLabel(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Nguồn ánh xạ</label>
+              <select
+                value={newFieldSource}
+                onChange={(e) => setNewFieldSource(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:border-blue-500"
+              >
+                <option value="CAMPAIGN_PARAM">Tham số chiến dịch (CAMPAIGN_PARAM)</option>
+                <option value="CUSTOMER">Hồ sơ khách hàng (CUSTOMER)</option>
+                <option value="DEAL">Cơ hội bán hàng (DEAL)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Giá trị dự phòng (Fallback)</label>
+              <input
+                type="text"
+                placeholder="VD: Chi nhánh Đà Nẵng"
+                value={newFieldFallback}
+                onChange={(e) => setNewFieldFallback(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer"
+            >
+              + Lưu Biến Động Vào Database
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* TAB 3: CAMPAIGNS & LIVE PREVIEW */}
+      {activeTab === 'campaigns' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Create Campaign Form */}
+          <form onSubmit={handleCreateCampaign} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4 h-fit">
+            <div>
+              <h3 className="font-bold text-slate-900 text-base">Tạo Chiến Dịch Mới</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Hệ thống <b>chỉ hiển thị Template đã được Admin duyệt (APPROVED)</b> để gắn vào chiến dịch.
+              </p>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Tên chiến dịch</label>
+              <input
+                type="text"
+                required
+                placeholder="VD: Chúc mừng Giáng Sinh khách VIP"
+                value={campName}
+                onChange={(e) => setCampName(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Chọn Template đã duyệt (APPROVED)</label>
+              <select
+                required
+                value={campTemplateId}
+                onChange={(e) => setCampTemplateId(e.target.value ? Number(e.target.value) : '')}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:border-blue-500"
+              >
+                <option value="">-- Chọn mẫu đã được duyệt ({approvedTemplates.length} mẫu) --</option>
+                {approvedTemplates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    [{t.channel}] {t.name} (AI: {t.ai_score || 90}đ)
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Tệp khách hàng mục tiêu</label>
+              <select
+                value={campSegment}
+                onChange={(e) => setCampSegment(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:border-blue-500"
+              >
+                <option value="ALL">Tất cả khách hàng trong CRM</option>
+                <option value="VIP_80">Khách VIP tiềm năng (&ge; 80 điểm)</option>
+                <option value="QUOTED">Khách đang chờ báo giá (QUOTED)</option>
+                <option value="NEW_INQUIRY">Khách mới tiếp nhận (NEW_INQUIRY)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Thời gian gửi dự kiến</label>
+              <input
+                type="datetime-local"
+                value={campSchedule}
+                onChange={(e) => setCampSchedule(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500"
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Giá trị {`{{param1}}`}</label>
+                <input
+                  type="text"
+                  value={campParam1}
+                  onChange={(e) => setCampParam1(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Giá trị {`{{param2}}`}</label>
+                <input
+                  type="text"
+                  value={campParam2}
+                  onChange={(e) => setCampParam2(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={isCreatingCamp}
+              className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+            >
+              {isCreatingCamp ? 'Đang tạo...' : '+ Tạo Chiến Dịch (Lưu DB)'}
+            </button>
+          </form>
+
+          {/* Campaign List */}
+          <div className="lg:col-span-2 space-y-4">
+            {campaigns.map((camp) => {
+              const chMeta = CHANNEL_META[camp.channel] || CHANNEL_META.EMAIL;
+              return (
+                <div key={camp.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3">
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${chMeta.color}`}>
+                          {chMeta.label}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700">
+                          Tệp: {camp.target_segment}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          {camp.status}
+                        </span>
+                      </div>
+                      <h4 className="font-bold text-slate-900 text-base mt-1.5">
+                        #{camp.id} &bull; {camp.name}
+                      </h4>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Template gắn kèm: <b className="text-slate-700">{camp.template_name}</b> &bull; param1:{' '}
+                        <code className="text-indigo-600">{camp.param1_value || 'N/A'}</code> &bull; param2:{' '}
+                        <code className="text-indigo-600">{camp.param2_value || 'N/A'}</code>
+                      </p>
+                    </div>
+                    {camp.ai_readiness_score && (
+                      <div className="text-right">
+                        <div className="text-xs font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-200">
+                          Sẵn sàng: {camp.ai_readiness_score}/100
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {camp.ai_readiness_notes && (
+                    <div className="text-xs text-slate-600 bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
+                      {camp.ai_readiness_notes}
+                    </div>
+                  )}
+
+                  {camp.last_executed_at && (
+                    <div className="text-xs text-slate-500">
+                      Lần chạy gần nhất: <b>{new Date(camp.last_executed_at).toLocaleString('vi-VN')}</b> &bull; Đã gửi:{' '}
+                      <b className="text-emerald-600">{camp.sent_count}</b> &bull; Guardrail chặn:{' '}
+                      <b className="text-rose-600">{camp.blocked_count}</b> &bull; Nguồn: <code>{camp.triggered_by}</code>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      onClick={() => handlePreviewCampaign(camp.id)}
+                      disabled={busyId === `preview-${camp.id}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Xem Trước Ghép Biến &amp; Rào Chắn</span>
+                    </button>
+
+                    <button
+                      onClick={() => handleExecuteCampaign(camp.id)}
+                      disabled={busyId === `exec-${camp.id}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{busyId === `exec-${camp.id}` ? 'Đang gửi...' : 'Gửi Chiến Dịch (Backend)'}</span>
+                    </button>
+
+                    <button
+                      onClick={() => handleTriggerViaN8n(camp.id)}
+                      disabled={busyId === `n8n-${camp.id}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                      title="Frontend -> Backend -> n8n Trigger -> Backend xử lý Template & Guardrail"
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      <span>{busyId === `n8n-${camp.id}` ? 'Đang kích hoạt...' : 'Chạy Qua n8n Trigger'}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: DISPATCH & GUARDRAIL LOGS */}
+      {activeTab === 'logs' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                <tr>
+                  <th className="px-4 py-3">Thời Gian</th>
+                  <th className="px-4 py-3">Chiến Dịch / Kênh</th>
+                  <th className="px-4 py-3">Khách Hàng</th>
+                  <th className="px-4 py-3">Nội Dung Sau Khi Ghép Biến</th>
+                  <th className="px-4 py-3">Post-Guardrail</th>
+                  <th className="px-4 py-3">Nguồn Trigger</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {dispatchLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                      Chưa có lượt gửi chiến dịch nào. Hãy qua tab &ldquo;Chiến Dịch &amp; Xem Trước&rdquo; để chạy thử!
+                    </td>
+                  </tr>
+                ) : (
+                  dispatchLogs.map((log) => (
+                    <tr key={log.id} className="hover:bg-slate-50/60">
+                      <td className="px-4 py-3 text-slate-400 font-mono whitespace-nowrap">
+                        {new Date(log.created_at).toLocaleString('vi-VN')}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-bold text-slate-800">{log.campaign_name || `#${log.campaign_id}`}</div>
+                        <span className="inline-block mt-0.5 px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700">
+                          {log.channel}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-800">{log.customer_name}</div>
+                        <div className="text-slate-400">{log.recipient_contact}</div>
+                      </td>
+                      <td className="px-4 py-3 max-w-md">
+                        {log.rendered_subject && <div className="font-bold text-slate-800 mb-0.5">{log.rendered_subject}</div>}
+                        <div className="text-slate-600 line-clamp-3 whitespace-pre-line">{log.rendered_body}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        {log.guardrail_status === 'PASSED' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[11px]">
+                            <ShieldCheck className="w-3.5 h-3.5" /> PASSED
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold text-[11px]">
+                            <ShieldAlert className="w-3.5 h-3.5" /> BLOCKED
+                          </span>
+                        )}
+                        <div className="text-[11px] text-slate-400 mt-0.5">{log.guardrail_reason}</div>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-[11px] text-slate-600">{log.triggered_by}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: GUARDRAIL RULES */}
+      {activeTab === 'rules' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="p-4 border-b border-slate-100 bg-slate-50/60">
+              <h3 className="font-bold text-slate-900 text-sm">Danh Sách Luật Rào Chắn (Guardrails) Lưu Trong PostgreSQL</h3>
+              <p className="text-xs text-slate-500">
+                Mọi luật đang BẬT sẽ được Backend kiểm tra tự động ở cả Pre-Guardrail (khi tạo/duyệt mẫu) và Post-Guardrail (trước khi gửi khách).
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-3">Tên Luật</th>
+                    <th className="px-4 py-3">Loại / Kênh</th>
+                    <th className="px-4 py-3">Từ Cấm / Ngưỡng</th>
+                    <th className="px-4 py-3">Trạng Thái</th>
+                    <th className="px-4 py-3 text-right">Thao Tác</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {guardrailRules.map((rule) => (
+                    <tr key={rule.id} className="hover:bg-rose-50/20">
+                      <td className="px-4 py-3">
+                        <div className="font-bold text-slate-800">{rule.rule_name}</div>
+                        <div className="text-[11px] text-slate-400">{rule.description}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px]">
+                          {rule.rule_type} &bull; {rule.channel_scope}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-[11px] text-rose-700 max-w-xs break-all">
+                        {rule.pattern_value}
+                      </td>
+                      <td className="px-4 py-3">
+                        <button
+                          onClick={() => handleToggleRule(rule.id)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer ${
+                            rule.is_active
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-slate-200 text-slate-500'
+                          }`}
+                        >
+                          {rule.is_active ? 'ĐANG BẬT' : 'ĐÃ TẮT'}
+                        </button>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          onClick={() => handleDeleteRule(rule.id)}
+                          className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                          title="Xóa luật"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <form onSubmit={handleAddGuardrailRule} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4 h-fit">
+            <div>
+              <h3 className="font-bold text-slate-900 text-sm">Thêm Luật Rào Chắn Mới</h3>
+              <p className="text-xs text-slate-500 mt-0.5">Thêm từ cấm thương hiệu, trần giảm giá hoặc giới hạn độ dài kênh.</p>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Tên luật</label>
+              <input
+                type="text"
+                required
+                placeholder="VD: Cấm nhắc tên đối thủ ABC"
+                value={newRuleName}
+                onChange={(e) => setNewRuleName(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Loại luật</label>
+                <select
+                  value={newRuleType}
+                  onChange={(e) => setNewRuleType(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                >
+                  <option value="FORBIDDEN_REGEX">Từ cấm / Regex</option>
+                  <option value="MAX_LENGTH">Giới hạn ký tự</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Áp dụng kênh</label>
+                <select
+                  value={newRuleScope}
+                  onChange={(e) => setNewRuleScope(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                >
+                  <option value="ALL">Tất cả kênh</option>
+                  <option value="EMAIL">EMAIL</option>
+                  <option value="SMS">SMS</option>
+                  <option value="ZALO">ZALO</option>
+                  <option value="TELEGRAM">TELEGRAM</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Từ khóa cấm / Số ký tự tối đa</label>
+              <input
+                type="text"
+                required
+                placeholder="VD: (cam kết lãi|đối thủ X) hoặc 160"
+                value={newRulePattern}
+                onChange={(e) => setNewRulePattern(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Mô tả lý do chặn</label>
+              <input
+                type="text"
+                placeholder="VD: Tránh vi phạm chính sách truyền thông"
+                value={newRuleDesc}
+                onChange={(e) => setNewRuleDesc(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition cursor-pointer"
+            >
+              + Lưu Luật Rào Chắn Vào DB
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: CREATE / EDIT TEMPLATE */}
+      {showTplModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden my-8">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <div>
+                <h3 className="font-bold text-slate-900 text-base">
+                  {editingTplId ? `Chỉnh Sửa Template #${editingTplId}` : 'Tạo Template Đa Kênh Mới'}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  AI chỉ gợi ý bản nháp — Mọi Template phải vượt qua Guardrail và được Admin duyệt mới được gửi.
+                </p>
+              </div>
+              <button onClick={() => setShowTplModal(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveTemplate} className="p-6 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Kênh gửi (Channel)</label>
+                  <select
+                    value={tplChannel}
+                    onChange={(e) => setTplChannel(e.target.value as any)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                  >
+                    <option value="EMAIL">Email</option>
+                    <option value="SMS">SMS</option>
+                    <option value="ZALO">Zalo OA</option>
+                    <option value="TELEGRAM">Telegram</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Loại chiến dịch</label>
+                  <select
+                    value={tplType}
+                    onChange={(e) => setTplType(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                  >
+                    <option value="CHRISTMAS">Giáng Sinh (CHRISTMAS)</option>
+                    <option value="NEW_YEAR">Chúc Mừng Năm Mới (NEW_YEAR)</option>
+                    <option value="HEALTH_CARE">Chăm Sóc Sức Khỏe Định Kỳ (HEALTH_CARE)</option>
+                    <option value="FOLLOW_UP">Chăm Sóc Báo Giá (FOLLOW_UP)</option>
+                    <option value="PROMOTION">Ưu Đãi / Khuyến Mãi (PROMOTION)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Mục tiêu ngắn (để AI gợi ý nháp)</label>
+                  <input
+                    type="text"
+                    placeholder="VD: Mời khách VIP dự tiệc tri ân cuối năm..."
+                    value={tplGoal}
+                    onChange={(e) => setTplGoal(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAiSuggestDraft}
+                  disabled={isSuggesting}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{isSuggesting ? 'Đang gợi ý...' : 'AI Gợi Ý Bản Nháp'}</span>
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Tên Template</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="VD: Email Chúc mừng Giáng Sinh 2026"
+                  value={tplName}
+                  onChange={(e) => setTplName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+
+              {tplChannel === 'EMAIL' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Tiêu đề Email (Subject Template)</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="VD: Chúc mừng Giáng sinh tới {{gender}} {{first_name}}"
+                    value={tplSubject}
+                    onChange={(e) => setTplSubject(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                  />
+                </div>
+              )}
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">Nội dung Template (Bấm chọn để chèn biến động từ DB)</label>
+                  <span className="text-[11px] text-slate-400">{tplBody.length} ký tự</span>
+                </div>
+                <div className="flex flex-wrap gap-1 mb-2">
+                  {dynamicFields.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => insertFieldToken(f.field_key)}
+                      className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-mono font-semibold cursor-pointer"
+                      title={f.label}
+                    >
+                      +{`{{${f.field_key}}}`}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  required
+                  rows={6}
+                  value={tplBody}
+                  onChange={(e) => setTplBody(e.target.value)}
+                  placeholder="Nhập nội dung template và chèn các biến {{first_name}}, {{param1}}..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono leading-relaxed"
+                />
+              </div>
+
+              {liveGuardrail && (
+                <div
+                  className={`p-3 rounded-xl border text-xs ${
+                    liveGuardrail.passed
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  <div className="font-bold">
+                    {liveGuardrail.passed ? '✅ Pre-Guardrail: Hợp lệ, không có từ cấm hay biến lạ!' : '⛔ Pre-Guardrail phát hiện lỗi:'}
+                  </div>
+                  {liveGuardrail.issues?.length > 0 && (
+                    <ul className="list-disc pl-4 mt-1 space-y-0.5">
+                      {liveGuardrail.issues.map((iss, i) => (
+                        <li key={i}>{iss}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={handleCheckPreGuardrail}
+                  className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  Kiểm Tra Pre-Guardrail
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowTplModal(false)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingTpl}
+                    className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {isSavingTpl ? 'Đang lưu...' : 'Lưu Template Vào DB'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CAMPAIGN LIVE PREVIEW */}
+      {previewModalData && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl overflow-hidden my-8">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <div>
+                <h3 className="font-bold text-slate-900 text-base">
+                  Xem Trước Ghép Biến Động &amp; Post-Guardrail: {previewModalData.campaign?.name}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Tổng đối tượng: <b>{previewModalData.total_recipients}</b> &bull; Đạt rào chắn:{' '}
+                  <b className="text-emerald-600">{previewModalData.passed_count}</b> &bull; Bị chặn:{' '}
+                  <b className="text-rose-600">{previewModalData.blocked_count}</b>
+                </p>
+              </div>
+              <button onClick={() => setPreviewModalData(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 max-h-[65vh] overflow-y-auto space-y-3">
+              {(previewModalData.previews || []).map((p: any, idx: number) => (
+                <div key={idx} className="border border-slate-200 rounded-xl p-4 space-y-2 bg-slate-50/40">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs">
+                      <span className="font-bold text-slate-900">{p.customer_name}</span>{' '}
+                      <span className="text-slate-500">({p.recipient_contact})</span>
+                    </div>
+                    {p.guardrail_passed ? (
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">
+                        ✅ Post-Guardrail: PASSED
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">
+                        ⛔ BLOCKED: {(p.guardrail_reasons || []).join('; ')}
+                      </span>
+                    )}
+                  </div>
+                  {p.rendered_subject && <div className="text-xs font-bold text-blue-900">Tiêu đề: {p.rendered_subject}</div>}
+                  <div className="text-xs text-slate-700 whitespace-pre-line bg-white border border-slate-200/80 rounded-lg p-3">
+                    {p.rendered_body}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -61,10 +61,13 @@ export default function CrmPage() {
       });
       const data = await res.json();
       if (data.success) {
-        const viaLabel = data.engine === 'qwen_self_hosted' ? `AI Local (${data.model || 'Qwen2.5'})` : 'Gemini (n8n)';
-        showToast(`⏰ Đã gửi email chăm sóc báo giá qua ${viaLabel} tới (${data.recipient || targetFollowupEmail}) thành công!`);
+        const viaLabel =
+          data.engine === 'qwen_self_hosted'
+            ? `AI Local (${data.model || 'Qwen2.5'})`
+            : 'Template DB đã duyệt + Guardrails (n8n Trigger ➔ Backend)';
+        showToast(`⏰ Đã kích hoạt chăm sóc báo giá qua ${viaLabel} thành công!`);
         await fetchData();
-        setTimeout(() => { fetchData(); }, 2000);
+        setTimeout(() => { fetchData(); }, 2500);
       } else {
         showToast('Không thể kích hoạt chuỗi follow-up');
       }
@@ -158,9 +161,9 @@ export default function CrmPage() {
                   ? 'bg-white text-rose-600 shadow-xs'
                   : 'text-slate-500 hover:text-slate-700'
               }`}
-              title="Chạy Luồng 8 qua n8n Orchestrator (Gemini)"
+              title="Chạy Luồng 8 qua n8n Trigger ➔ Backend (Template DB đã duyệt + Dynamic Fields + Guardrails)"
             >
-              ✨ Gemini (n8n)
+              🛡️ DB Template (n8n)
             </button>
             <button
               type="button"
