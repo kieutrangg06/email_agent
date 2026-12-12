@@ -21,7 +21,7 @@
     },
     {
       "id": "f8-node-02",
-      "name": "2. Query Stale Sales Deals Postgres",
+      "name": "2. Fetch Approved Campaigns HTTP",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.1,
       "position": [
@@ -31,13 +31,13 @@
       "alwaysOutputData": true,
       "parameters": {
         "method": "GET",
-        "url": "http://localhost:4000/api/v1/crm/deals/stale",
+        "url": "http://localhost:4000/api/v1/marketing/campaigns",
         "options": {}
       }
     },
     {
       "id": "f8-node-03",
-      "name": "3. Filter Blacklisted Leads Code",
+      "name": "3. Select Approved Campaign Code",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -45,12 +45,12 @@
         300
       ],
       "parameters": {
-        "jsCode": "const items = $input.all();\nconst validDeals = items.filter(i => {\n  const d = i.json;\n  return d.email && !d.is_unsubscribed;\n});\n\nif (validDeals.length === 0) {\n  return [{\n    json: {\n      deal_id: 1,\n      deal_name: 'Deal ERP Mẫu',\n      email: 'lan.mai@vku.udn.vn',\n      full_name: 'Mai Hương Lan',\n      company_name: 'Đại học VKU',\n      expected_budget: 60000000,\n      followup_count: 1\n    }\n  }];\n}\n\nreturn validDeals;"
+        "jsCode": "const triggerRaw = $('1. Follow-up Check Schedule Trigger').first()?.json || {};\nconst triggerBody = (triggerRaw.body && typeof triggerRaw.body === 'object') ? triggerRaw.body : triggerRaw;\nconst reqCampaignId = triggerBody.campaign_id ? Number(triggerBody.campaign_id) : null;\nconst reqType = String(triggerBody.campaign_type || 'FOLLOW_UP').toUpperCase();\n\nconst campaigns = $input.all().map(i => i.json).filter(c => c && c.id);\nlet chosen = null;\nif (reqCampaignId) {\n  chosen = campaigns.find(c => Number(c.id) === reqCampaignId);\n}\nif (!chosen) {\n  chosen = campaigns.find(c => c.template_status === 'APPROVED' && c.campaign_type === reqType)\n        || campaigns.find(c => c.template_status === 'APPROVED')\n        || campaigns[0]\n        || null;\n}\n\nif (!chosen) {\n  throw new Error('Không có chiến dịch nào trong Database để kích hoạt.');\n}\n\nreturn [{\n  json: {\n    campaign_id: chosen.id,\n    campaign_name: chosen.name,\n    campaign_type: chosen.campaign_type,\n    channel: chosen.channel,\n    template_id: chosen.template_id,\n    template_name: chosen.template_name,\n    template_status: chosen.template_status,\n    target_segment: chosen.target_segment\n  }\n}];"
       }
     },
     {
       "id": "f8-node-04",
-      "name": "4. Fetch Previous Chat Context Postgres",
+      "name": "4. Fetch DB Template & Guardrail HTTP",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.1,
       "position": [
@@ -60,13 +60,13 @@
       "alwaysOutputData": true,
       "parameters": {
         "method": "GET",
-        "url": "={{ 'http://localhost:4000/api/v1/crm/deals/' + $json.deal_id }}",
+        "url": "={{ 'http://localhost:4000/api/v1/marketing/templates/' + $json.template_id }}",
         "options": {}
       }
     },
     {
       "id": "f8-node-05",
-      "name": "5. Check Follow-up Stage Code",
+      "name": "5. Verify Admin Approval & Pre-Guardrail Code",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -74,74 +74,67 @@
         300
       ],
       "parameters": {
-        "jsCode": "const item = $('3. Filter Blacklisted Leads Code').item.json;\nconst count = Number(item.followup_count || 0);\n\nlet stage_name = 'Giai đoạn 1: Thăm dò thân mật & Gửi hồ sơ năng lực';\nlet email_topic = 'Tài liệu giải pháp quản trị doanh nghiệp';\n\nif (count >= 2) {\n  stage_name = 'Giai đoạn 3: Đề xuất ưu đãi giới hạn trước khi đóng deal';\n  email_topic = 'Chính sách ưu đãi 15% triển khai tháng 10/2026';\n} else if (count >= 1) {\n  stage_name = 'Giai đoạn 2: Lời mời dùng thử và demo trực tiếp';\n  email_topic = 'Mời tham gia phiên demo trải nghiệm giải pháp';\n}\n\nreturn [{\n  json: {\n    ...item,\n    current_count: count,\n    stage_name,\n    email_topic\n  }\n}];"
+        "jsCode": "const camp = $('3. Select Approved Campaign Code').first().json;\nconst tpl = $input.first().json;\n\nconst isApproved = tpl && tpl.status === 'APPROVED';\nconst preGuardOk = Boolean(tpl && tpl.guardrail_passed === true);\n\nif (!isApproved || !preGuardOk) {\n  throw new Error(`CHẶN GỬI: Template #${camp.template_id} chưa được Admin duyệt (${tpl?.status}) hoặc chưa đạt Pre-Guardrail.`);\n}\n\nreturn [{\n  json: {\n    ...camp,\n    approved_by: tpl.approved_by || 'Admin',\n    ai_score: tpl.ai_score || 90,\n    used_fields: tpl.used_fields || [],\n    pre_guardrail_verified: true\n  }\n}];"
       }
     },
     {
       "id": "f8-node-06",
-      "name": "6. AI Follow-up Nurturing Agent",
-      "type": "@n8n/n8n-nodes-langchain.agent",
-      "typeVersion": 1.7,
+      "name": "6. Preview Dynamic Fields & Post-Guardrail HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
       "position": [
         1400,
         300
       ],
       "parameters": {
-        "promptType": "define",
-        "text": "={{ `Bạn là Agent 6 (AI Follow-up Nurturing Agent). Hãy tạo email hỏi thăm chăm sóc deal: ${$('5. Check Follow-up Stage Code').first().json.deal_name}, Khách hàng: ${$('5. Check Follow-up Stage Code').first().json.full_name} (${$('5. Check Follow-up Stage Code').first().json.company_name}), Ngân sách: ${$('5. Check Follow-up Stage Code').first().json.expected_budget} VNĐ, Giai đoạn: ${$('5. Check Follow-up Stage Code').first().json.stage_name}. Trả về đúng JSON: {\"email_subject\": \"string\", \"email_body_html\": \"string\"}` }}",
-        "options": {
-          "systemMessage": "Bạn là AI Sales Nurturing Agent chuyên viết email chăm sóc khách hàng sau báo giá lịch thiệp, cá nhân hóa."
-        }
-      },
-      "onError": "continueRegularOutput"
+        "method": "POST",
+        "url": "={{ 'http://localhost:4000/api/v1/marketing/campaigns/' + $json.campaign_id + '/preview' }}",
+        "options": {}
+      }
     },
     {
       "id": "f8-node-07",
-      "name": "7. Send Follow-up Email SMTP",
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 2.1,
+      "name": "7. Execute Approved Dispatch Backend HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
       "position": [
         1640,
         300
       ],
-      "continueOnFail": true,
-      "onError": "continueRegularOutput",
-      "credentials": {
-        "smtp": {
-          "id": "Jtq10Z7c0pkw5YhZ",
-          "name": "SMTP account"
-        }
-      },
       "parameters": {
-        "fromEmail": "kieutrangg06123@gmail.com",
-        "toEmail": "={{ $('5. Check Follow-up Stage Code').first().json.email }}",
-        "subject": "={{ (function() { try { const p = JSON.parse(String($json.output || '').replace(/```json/g,'').replace(/```/g,'').trim()); if (p.email_subject) return p.email_subject; } catch(e){} return '[NovaCRM] Chăm sóc giải pháp - ' + $('5. Check Follow-up Stage Code').first().json.deal_name; })() }}",
-        "html": "={{ (function() { try { const p = JSON.parse(String($json.output || '').replace(/```json/g,'').replace(/```/g,'').trim()); if (p.email_body_html) return p.email_body_html; } catch(e){} return '<p>Kính gửi ' + ($('5. Check Follow-up Stage Code').first().json.full_name || 'Quý khách') + ',<br/>Đội ngũ NovaCRM xin phép liên hệ lại để hỗ trợ trao đổi giải pháp.</p>'; })() }}",
+        "method": "POST",
+        "url": "={{ 'http://localhost:4000/api/v1/marketing/campaigns/' + $('5. Verify Admin Approval & Pre-Guardrail Code').first().json.campaign_id + '/execute' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ triggered_by: 'N8N_TRIGGER' }) }}",
         "options": {}
       }
     },
     {
       "id": "f8-node-08",
-      "name": "8. Update Deal Activity Timestamp HTTP",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "name": "8. Summarize Dispatch & Guardrail Code",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         1880,
         300
       ],
-      "continueOnFail": true,
       "parameters": {
-        "method": "PATCH",
-        "url": "=http://localhost:4000/api/v1/crm/deals/{{ $('5. Check Follow-up Stage Code').first().json.deal_id }}/activity",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  stage: $('5. Check Follow-up Stage Code').first().json.current_count >= 2 ? 'COLD_LEAD' : 'QUOTED'\n}) }}",
-        "options": {}
+        "jsCode": "const meta = $('5. Verify Admin Approval & Pre-Guardrail Code').first().json;\nconst execRes = $input.first().json || {};\n\nreturn [{\n  json: {\n    campaign_id: meta.campaign_id,\n    campaign_name: execRes.campaign_name || meta.campaign_name,\n    channel: execRes.channel || meta.channel,\n    template_used: execRes.template_used || meta.template_name,\n    approved_by: meta.approved_by,\n    total_recipients: Number(execRes.total_recipients || 0),\n    sent_count: Number(execRes.sent_count || 0),\n    blocked_count: Number(execRes.blocked_count || 0),\n    triggered_by: 'N8N_TRIGGER'\n  }\n}];"
       }
     },
     {
       "id": "f8-node-09",
-      "name": "9. IF Max Attempts Reached",
+      "name": "9. IF Guardrail Blocked Any Recipients",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
@@ -159,11 +152,11 @@
           "conditions": [
             {
               "id": "c1",
-              "leftValue": "={{ $('5. Check Follow-up Stage Code').first().json.current_count }}",
-              "rightValue": 2,
+              "leftValue": "={{ $json.blocked_count }}",
+              "rightValue": 0,
               "operator": {
                 "type": "number",
-                "operation": "gte"
+                "operation": "gt"
               }
             }
           ],
@@ -173,15 +166,15 @@
     },
     {
       "id": "f8-node-10",
-      "name": "10. Mark Deal Stale & Task Sales HTTP",
+      "name": "10. Flag Guardrail Blocked For Admin Code",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
         2360,
-        200
+        180
       ],
       "parameters": {
-        "jsCode": "const item = $('5. Check Follow-up Stage Code').first().json;\nreturn [{\n  json: {\n    ...item,\n    action: \"TASK_DIRECT_CALL_ASSIGNED\",\n    note: \"Đã vượt quá 3 lần gửi email không hồi âm. Đã gán task gọi điện trực tiếp cho Sales Rep.\"\n  }\n}];"
+        "jsCode": "const summary = $('8. Summarize Dispatch & Guardrail Code').first().json;\nreturn [{\n  json: {\n    ...summary,\n    action: 'ADMIN_GUARDRAIL_REVIEW_REQUIRED',\n    note: `Post-Guardrail đã chặn ${summary.blocked_count} lượt gửi không đạt chuẩn (hủy nhận tin hoặc thiếu biến động). Admin kiểm tra tại /campaigns -> Tab 4.`\n  }\n}];"
       }
     },
     {
@@ -193,7 +186,6 @@
         2600,
         300
       ],
-      "continueOnFail": true,
       "parameters": {
         "method": "POST",
         "url": "http://localhost:4000/api/v1/audit/logs",
@@ -208,7 +200,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  event_type: 'SALES_FOLLOWUP_DISPATCHED',\n  workflow_id: 'flow08_automated_followup',\n  description: 'Đã gửi email chăm sóc cho deal #' + $('5. Check Follow-up Stage Code').first().json.deal_id,\n  payload_snapshot: $('5. Check Follow-up Stage Code').first().json\n}) }}",
+        "jsonBody": "={{ JSON.stringify({\n  source: 'flow08_n8n_trigger',\n  event_type: 'SALES_FOLLOWUP_DISPATCHED',\n  workflow_id: 'flow08_automated_followup',\n  description: 'n8n Trigger điều phối Backend phát hành chiến dịch #' + $('8. Summarize Dispatch & Guardrail Code').first().json.campaign_id + ' (' + $('8. Summarize Dispatch & Guardrail Code').first().json.channel + '): Gửi ' + $('8. Summarize Dispatch & Guardrail Code').first().json.sent_count + ', Guardrail chặn ' + $('8. Summarize Dispatch & Guardrail Code').first().json.blocked_count,\n  payload_snapshot: $('8. Summarize Dispatch & Guardrail Code').first().json\n}) }}",
         "options": {}
       }
     },
@@ -222,26 +214,7 @@
         300
       ],
       "parameters": {
-        "jsCode": "return [{\n  json: {\n    status: \"FOLLOWUP_CYCLE_COMPLETED\",\n    executed_at: new Date().toISOString(),\n    message: \"Chu kỳ rà soát và gửi email follow-up Luồng 8 hoàn tất thành công.\"\n  }\n}];"
-      }
-    },
-    {
-      "id": "f8-node-06-model",
-      "name": "Google Gemini Chat Model (Agent 6)",
-      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
-      "typeVersion": 1,
-      "position": [
-        1400,
-        480
-      ],
-      "credentials": {
-        "googlePalmApi": {
-          "id": "gPALM992b8af9125",
-          "name": "Google Gemini account"
-        }
-      },
-      "parameters": {
-        "modelName": "models/gemini-2.5-flash"
+        "jsCode": "const s = $('8. Summarize Dispatch & Guardrail Code').first().json;\nreturn [{\n  json: {\n    status: 'FOLLOWUP_CYCLE_COMPLETED',\n    campaign_id: s.campaign_id,\n    template_used: s.template_used,\n    channel: s.channel,\n    sent_count: s.sent_count,\n    blocked_count: s.blocked_count,\n    executed_at: new Date().toISOString(),\n    message: 'Chu kỳ điều phối chiến dịch qua Backend Guardrails + DB Template đã duyệt hoàn tất.'\n  }\n}];"
       }
     }
   ],
@@ -250,84 +223,95 @@
       "main": [
         [
           {
-            "node": "2. Query Stale Sales Deals Postgres",
+            "node": "2. Fetch Approved Campaigns HTTP",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "2. Query Stale Sales Deals Postgres": {
+    "2. Fetch Approved Campaigns HTTP": {
       "main": [
         [
           {
-            "node": "3. Filter Blacklisted Leads Code",
+            "node": "3. Select Approved Campaign Code",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "3. Filter Blacklisted Leads Code": {
+    "3. Select Approved Campaign Code": {
       "main": [
         [
           {
-            "node": "4. Fetch Previous Chat Context Postgres",
+            "node": "4. Fetch DB Template & Guardrail HTTP",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "4. Fetch Previous Chat Context Postgres": {
+    "4. Fetch DB Template & Guardrail HTTP": {
       "main": [
         [
           {
-            "node": "5. Check Follow-up Stage Code",
+            "node": "5. Verify Admin Approval & Pre-Guardrail Code",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "5. Check Follow-up Stage Code": {
+    "5. Verify Admin Approval & Pre-Guardrail Code": {
       "main": [
         [
           {
-            "node": "6. AI Follow-up Nurturing Agent",
+            "node": "6. Preview Dynamic Fields & Post-Guardrail HTTP",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "7. Send Follow-up Email SMTP": {
+    "6. Preview Dynamic Fields & Post-Guardrail HTTP": {
       "main": [
         [
           {
-            "node": "8. Update Deal Activity Timestamp HTTP",
+            "node": "7. Execute Approved Dispatch Backend HTTP",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "8. Update Deal Activity Timestamp HTTP": {
+    "7. Execute Approved Dispatch Backend HTTP": {
       "main": [
         [
           {
-            "node": "9. IF Max Attempts Reached",
+            "node": "8. Summarize Dispatch & Guardrail Code",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "9. IF Max Attempts Reached": {
+    "8. Summarize Dispatch & Guardrail Code": {
       "main": [
         [
           {
-            "node": "10. Mark Deal Stale & Task Sales HTTP",
+            "node": "9. IF Guardrail Blocked Any Recipients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "9. IF Guardrail Blocked Any Recipients": {
+      "main": [
+        [
+          {
+            "node": "10. Flag Guardrail Blocked For Admin Code",
             "type": "main",
             "index": 0
           }
@@ -341,7 +325,7 @@
         ]
       ]
     },
-    "10. Mark Deal Stale & Task Sales HTTP": {
+    "10. Flag Guardrail Blocked For Admin Code": {
       "main": [
         [
           {
@@ -362,32 +346,11 @@
           }
         ]
       ]
-    },
-    "Google Gemini Chat Model (Agent 6)": {
-      "ai_languageModel": [
-        [
-          {
-            "node": "6. AI Follow-up Nurturing Agent",
-            "type": "ai_languageModel",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "6. AI Follow-up Nurturing Agent": {
-      "main": [
-        [
-          {
-            "node": "7. Send Follow-up Email SMTP",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
     }
   },
   "settings": {
     "executionOrder": "v1"
   },
-  "active": true
+  "active": true,
+  "id": "9sPtMCFv6tct4VYx"
 }
