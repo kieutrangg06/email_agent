@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { DatabaseService } from '../../core/database/database.service';
 import { MailService } from '../../core/mail/mail.service';
 import { KnowledgeService } from '../knowledge/knowledge.service';
+import { MarketingService } from '../marketing/marketing.service';
 import { Subject, Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 
@@ -33,6 +34,7 @@ export class DraftsService implements OnModuleInit {
     private readonly db: DatabaseService,
     private readonly mailService: MailService,
     private readonly knowledgeService: KnowledgeService,
+    private readonly marketingService: MarketingService,
   ) {}
 
   private stripOuterGreetingAndSignature(text: string): string {
@@ -132,6 +134,24 @@ export class DraftsService implements OnModuleInit {
         );
         for (const draft of pendingRes.rows) {
           try {
+            const plainBody = this.stripOuterGreetingAndSignature(draft.proposed_body || draft.html_content || '') || (draft.proposed_body || draft.html_content || '');
+            const guard = await this.marketingService.runPostGuardrail({
+              templateStatus: 'APPROVED',
+              channel: 'EMAIL',
+              recipientContact: draft.recipient_email || '',
+              isUnsubscribed: false,
+              renderedSubject: draft.proposed_subject || draft.subject || '',
+              renderedBody: plainBody,
+            });
+            if (!guard.passed) {
+              this.logger.warn(`[AI Guardrail Sweep] Blocked auto-send Draft #${draft.id}: ${guard.reasons.join('; ')}`);
+              await this.db.query(
+                `INSERT INTO system_audit_logs (event_type, description, payload)
+                 VALUES ('AI_SAFETY_NET_GUARDRAIL_BLOCKED', 'Guardrail chặn AI_FULL tự động gửi thư nháp vi phạm rào chắn', $1)`,
+                [JSON.stringify({ draft_id: draft.id, reasons: guard.reasons })],
+              ).catch(() => {});
+              continue;
+            }
             await this.mailService.sendApprovedReplyToCustomer(draft);
             await this.db.query(
               `UPDATE email_drafts 
@@ -437,11 +457,26 @@ export class DraftsService implements OnModuleInit {
       }
     }
 
-    // 2.4. XỬ LÝ CHẾ ĐỘ DUAL-MODE (HUMAN vs AI_FULL)
+    // 2.4. XỬ LÝ CHẾ ĐỘ DUAL-MODE (HUMAN vs AI_FULL) KÈM RÀO CHẮN POST-GUARDRAIL
     const modeSettings = await this.getApprovalMode();
     if (modeSettings.mode === 'AI_FULL') {
       const threshold = Number(modeSettings.confidence_threshold) || 75.0;
-      if (confidenceScore >= threshold) {
+      const postGuard = await this.marketingService.runPostGuardrail({
+        templateStatus: 'APPROVED',
+        channel: 'EMAIL',
+        recipientContact: recipientEmail || '',
+        isUnsubscribed: false,
+        renderedSubject: created.proposed_subject || created.subject || '',
+        renderedBody: this.stripOuterGreetingAndSignature(created.proposed_body || created.html_content || '') || (created.proposed_body || ''),
+      });
+      if (!postGuard.passed) {
+        this.logger.warn(`[AI Post-Guardrail] Draft #${created.id} blocked from AI_FULL auto-send: ${postGuard.reasons.join('; ')}`);
+        await this.db.query(
+          `INSERT INTO system_audit_logs (event_type, description, payload)
+           VALUES ('AI_SAFETY_NET_GUARDRAIL_BLOCKED', 'Post-Guardrail chặn AI tự động gửi thư do vi phạm luật rào chắn / sót placeholder', $1)`,
+          [JSON.stringify({ draft_id: created.id, reasons: postGuard.reasons, confidence_score: confidenceScore })]
+        ).catch(() => {});
+      } else if (confidenceScore >= threshold) {
         // AI TỰ ĐỘNG GỬI ĐI THẲNG LUÔN KHÔNG CẦN DUYỆT THỦ CÔNG
         this.logger.log(`[AI Auto-Pilot Mode] Auto-dispatching Draft #${created.id} to ${recipientEmail} (Confidence: ${confidenceScore}%)`);
         try {
@@ -614,6 +649,28 @@ export class DraftsService implements OnModuleInit {
 
     const isSent = payload.status === 'SENT' || payload.status === 'APPROVED_SENT';
     const finalStatus = isSent ? 'APPROVED_SENT' : payload.status;
+
+    if (isSent) {
+      const targetRecipient = existingDraft.recipient_email || '';
+      const subjToCheck = payload.proposed_subject || payload.subject || existingDraft.proposed_subject || existingDraft.subject || '';
+      const bodyToCheck = payload.proposed_body || payload.html_content || existingDraft.proposed_body || existingDraft.html_content || '';
+      const guard = await this.marketingService.runPostGuardrail({
+        templateStatus: 'APPROVED',
+        channel: 'EMAIL',
+        recipientContact: targetRecipient,
+        isUnsubscribed: false,
+        renderedSubject: subjToCheck,
+        renderedBody: this.stripOuterGreetingAndSignature(bodyToCheck) || bodyToCheck,
+      });
+      if (!guard.passed) {
+        return {
+          success: false,
+          error: 'GUARDRAIL_BLOCKED',
+          message: `Backend Post-Guardrail CHẶN GỬI bản nháp #${id}: ${guard.reasons.join('; ')}`,
+          reasons: guard.reasons,
+        };
+      }
+    }
 
     const query = `
       UPDATE email_drafts

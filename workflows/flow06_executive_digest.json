@@ -139,24 +139,28 @@
     {
       "id": "f6-node-09",
       "name": "9. Send Executive Digest Email",
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 2.1,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
       "position": [
         2120,
         300
       ],
       "onError": "continueRegularOutput",
-      "credentials": {
-        "smtp": {
-          "id": "Jtq10Z7c0pkw5YhZ",
-          "name": "SMTP account"
-        }
-      },
       "parameters": {
-        "fromEmail": "kieutrangg06123@gmail.com",
-        "toEmail": "tranngo170770@gmail.com",
-        "subject": "={{ '📊 [BÁO CÁO ĐIỀU HÀNH NGÀY] ' + $('4. Detect Incident Spike Code').first().json.summary_date + ($('4. Detect Incident Spike Code').first().json.is_spike_detected ? ' 🚨 [CẢNH BÁO SỰ CỐ]' : '') }}",
-        "html": "={{ $('6. Format Executive HTML Report Code').first().json.html_digest }}",
+        "method": "POST",
+        "url": "http://localhost:4000/api/v1/mail/dispatch",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  toEmail: \"tranngo170770@gmail.com\",\n  subject: ('📊 [BÁO CÁO ĐIỀU HÀNH NGÀY] ' + $('4. Detect Incident Spike Code').first().json.summary_date + ($('4. Detect Incident Spike Code').first().json.is_spike_detected ? ' 🚨 [CẢNH BÁO SỰ CỐ]' : '')),\n  html: ($('6. Format Executive HTML Report Code').first().json.html_digest),\n  workflow_id: \"flow06_executive_digest\",\n  event_type: \"N8N_TRIGGER_BACKEND_MAIL\"\n}) }}",
         "options": {}
       }
     },
@@ -183,24 +187,28 @@
     {
       "id": "f6-node-11",
       "name": "11. Emergency Director Alert Mailer",
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 2.1,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
       "position": [
         2600,
         220
       ],
       "onError": "continueRegularOutput",
-      "credentials": {
-        "smtp": {
-          "id": "Jtq10Z7c0pkw5YhZ",
-          "name": "SMTP account"
-        }
-      },
       "parameters": {
-        "fromEmail": "kieutrangg06123@gmail.com",
-        "toEmail": "tranngo170770@gmail.com",
-        "subject": "🚨 [CẢNH BÁO ĐỎ KHẨN CẤP CEO] ĐỘT BIẾN SỰ CỐ P1 VƯỢT NGƯỠNG AN TOÀN",
-        "html": "={{ $('6. Format Executive HTML Report Code').first().json.emergency_alert_html }}",
+        "method": "POST",
+        "url": "http://localhost:4000/api/v1/mail/dispatch",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  toEmail: \"tranngo170770@gmail.com\",\n  subject: \"🚨 [CẢNH BÁO ĐỎ KHẨN CẤP CEO] ĐỘT BIẾN SỰ CỐ P1 VƯỢT NGƯỠNG AN TOÀN\",\n  html: ($('6. Format Executive HTML Report Code').first().json.emergency_alert_html),\n  workflow_id: \"flow06_executive_digest\",\n  event_type: \"N8N_TRIGGER_BACKEND_MAIL\"\n}) }}",
         "options": {}
       }
     },

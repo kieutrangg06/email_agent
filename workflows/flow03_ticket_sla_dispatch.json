@@ -166,24 +166,28 @@
     {
       "id": "f3-node-09",
       "name": "9. Notify Support Agent Email",
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 2.1,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
       "position": [
         2120,
         300
       ],
-      "credentials": {
-        "smtp": {
-          "id": "Jtq10Z7c0pkw5YhZ",
-          "name": "SMTP account"
-        }
-      },
       "onError": "continueRegularOutput",
       "parameters": {
-        "fromEmail": "kieutrangg06123@gmail.com",
-        "toEmail": "={{ $('5. Least-Busy Load Balancer Code').first().json.agent_email }}",
-        "subject": "={{ $('5. Least-Busy Load Balancer Code').first().json.agent_email_subject }}",
-        "html": "={{ $('5. Least-Busy Load Balancer Code').first().json.agent_email_html }}",
+        "method": "POST",
+        "url": "http://localhost:4000/api/v1/mail/dispatch",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  toEmail: ($('5. Least-Busy Load Balancer Code').first().json.agent_email),\n  subject: ($('5. Least-Busy Load Balancer Code').first().json.agent_email_subject),\n  html: ($('5. Least-Busy Load Balancer Code').first().json.agent_email_html),\n  workflow_id: \"flow03_ticket_sla_dispatch\",\n  event_type: \"N8N_TRIGGER_BACKEND_MAIL\"\n}) }}",
         "options": {}
       }
     },

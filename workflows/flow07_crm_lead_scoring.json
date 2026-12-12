@@ -151,25 +151,29 @@
     {
       "id": "f7-node-10",
       "name": "10. Internal Sales Alert Email",
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 2.1,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
       "position": [
         2360,
         300
       ],
       "continueOnFail": true,
       "onError": "continueRegularOutput",
-      "credentials": {
-        "smtp": {
-          "id": "Jtq10Z7c0pkw5YhZ",
-          "name": "SMTP account"
-        }
-      },
       "parameters": {
-        "fromEmail": "kieutrangg06123@gmail.com",
-        "toEmail": "tranngo170770@gmail.com",
-        "subject": "=[HOT LEAD] Khách hàng tiềm năng mới: {{ $json.clean_name }} ({{ $json.lead_score }} PTS)",
-        "html": "=<!DOCTYPE html>\n<html>\n<body style=\"font-family: Arial, sans-serif; background: #fff5f7; padding: 24px; color: #1e293b;\">\n  <div style=\"max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 14px; border: 1px solid #fecdd3; overflow: hidden;\">\n    <div style=\"background: linear-gradient(135deg, #f43f5e 0%, #be123c 100%); padding: 24px; color: white;\">\n      <h2 style=\"margin: 0;\">🔥 CƠ HỘI BÁN HÀNG TIỀM NĂNG (LEAD SCORE: {{ $json.lead_score }} PTS)</h2>\n    </div>\n    <div style=\"padding: 24px; line-height: 1.6;\">\n      <p>Khách hàng: <strong>{{ $json.clean_name }}</strong></p>\n      <p>Doanh nghiệp: <strong>{{ $json.clean_company }}</strong></p>\n      <p>Email: <a href=\"mailto:{{ $json.sender_email }}\">{{ $json.sender_email }}</a></p>\n      <p>Số điện thoại: <strong>{{ $json.clean_phone }}</strong></p>\n      <p>Ngân sách dự kiến: <strong style=\"color: #059669;\">{{ Number($json.extracted_budget).toLocaleString('vi-VN') }} VNĐ</strong></p>\n      <p>Chiến dịch: <code>{{ $json.campaign_tag }}</code></p>\n      <p>Chuyên viên phụ trách: <strong>{{ $json.assigned_rep_name }}</strong></p>\n    </div>\n  </div>\n</body>\n</html>",
+        "method": "POST",
+        "url": "http://localhost:4000/api/v1/mail/dispatch",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  toEmail: \"tranngo170770@gmail.com\",\n  subject: `[HOT LEAD] Khách hàng tiềm năng mới: ${$json.clean_name} (${$json.lead_score} PTS)`,\n  html: `<!DOCTYPE html>\n<html>\n<body style=\"font-family: Arial, sans-serif; background: #fff5f7; padding: 24px; color: #1e293b;\">\n  <div style=\"max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 14px; border: 1px solid #fecdd3; overflow: hidden;\">\n    <div style=\"background: linear-gradient(135deg, #f43f5e 0%, #be123c 100%); padding: 24px; color: white;\">\n      <h2 style=\"margin: 0;\">🔥 CƠ HỘI BÁN HÀNG TIỀM NĂNG (LEAD SCORE: ${$json.lead_score} PTS)</h2>\n    </div>\n    <div style=\"padding: 24px; line-height: 1.6;\">\n      <p>Khách hàng: <strong>${$json.clean_name}</strong></p>\n      <p>Doanh nghiệp: <strong>${$json.clean_company}</strong></p>\n      <p>Email: <a href=\"mailto:${$json.sender_email}\">${$json.sender_email}</a></p>\n      <p>Số điện thoại: <strong>${$json.clean_phone}</strong></p>\n      <p>Ngân sách dự kiến: <strong style=\"color: #059669;\">${Number($json.extracted_budget).toLocaleString('vi-VN')} VNĐ</strong></p>\n      <p>Chiến dịch: <code>${$json.campaign_tag}</code></p>\n      <p>Chuyên viên phụ trách: <strong>${$json.assigned_rep_name}</strong></p>\n    </div>\n  </div>\n</body>\n</html>`,\n  workflow_id: \"flow07_crm_lead_scoring\",\n  event_type: \"N8N_TRIGGER_BACKEND_MAIL\"\n}) }}",
         "options": {}
       }
     },

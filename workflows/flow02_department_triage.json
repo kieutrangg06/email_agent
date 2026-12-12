@@ -131,50 +131,56 @@
     {
       "id": "f2-node-08",
       "name": "Escalate P1 Alert",
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 2.1,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
       "position": [
         1990,
         180
       ],
-      "credentials": {
-        "smtp": {
-          "id": "Jtq10Z7c0pkw5YhZ",
-          "name": "SMTP account"
-        }
-      },
       "onError": "continueRegularOutput",
       "parameters": {
-        "fromEmail": "kieutrangg06123@gmail.com",
-        "toEmail": "tranngo170770@gmail.com",
-        "subject": "={{ '🚨 [KHẨN CẤP P1] SỰ CỐ HỆ THỐNG: ' + $('Compute SLA Window').first().json.subject }}",
-        "html": "={{ `<!DOCTYPE html>\n<html lang=\"vi\">\n<head><meta charset=\"UTF-8\"><title>Cảnh Báo Khẩn Cấp P1</title></head>\n<body style=\"margin:0;padding:20px;background:#0f172a;font-family:sans-serif;color:#1e293b;\">\n  <div style=\"max-width:600px;margin:auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 10px 25px rgba(0,0,0,0.5);\">\n    <div style=\"background:#dc2626;padding:25px;color:#fff;text-align:center;\">\n      <h2 style=\"margin:0;font-size:22px;\">🚨 BÁO ĐỘNG SỰ CỐ KHẨN CẤP CẤP ĐỘ P1</h2>\n      <p style=\"margin:6px 0 0 0;font-size:14px;opacity:0.9;\">Cam kết phản hồi trong vòng 1 GIỜ</p>\n    </div>\n    <div style=\"padding:25px;\">\n      <p style=\"color:#b91c1c;font-weight:bold;\">Hệ thống phát hiện email sự cố nghiêm trọng:</p>\n      <table width=\"100%\" cellpadding=\"8\" style=\"background:#fef2f2;border:1px solid #fecaca;border-radius:8px;font-size:14px;\">\n        <tr><td width=\"30%\" style=\"font-weight:bold;color:#991b1b;\">Người gửi:</td><td>${$('Compute SLA Window').first().json.sender_email}</td></tr>\n        <tr><td style=\"font-weight:bold;color:#991b1b;\">Tiêu đề:</td><td>${$('Compute SLA Window').first().json.subject}</td></tr>\n        <tr><td style=\"font-weight:bold;color:#991b1b;\">Phòng ban:</td><td>${$('Compute SLA Window').first().json.category} (${$('Compute SLA Window').first().json.department})</td></tr>\n        <tr><td style=\"font-weight:bold;color:#991b1b;\">Lý do khẩn cấp:</td><td>${$('Compute SLA Window').first().json.urgency_reason}</td></tr>\n        <tr><td style=\"font-weight:bold;color:#991b1b;\">Hạn chót SLA:</td><td><strong>${$('Compute SLA Window').first().json.formatted_deadline} (1 GIỜ)</strong></td></tr>\n      </table>\n      <div style=\"margin-top:20px;text-align:center;\">\n        <a href=\"http://localhost:3000/tickets\" style=\"background:#dc2626;color:#fff;text-decoration:none;padding:12px 24px;border-radius:6px;font-weight:bold;display:inline-block;\">Xử Lý Ngay Trên Dashboard</a>\n      </div>\n    </div>\n  </div>\n</body>\n</html>` }}",
-        "text": "={{ 'CẢNH BÁO ĐỎ P1: Sự cố ' + $('Compute SLA Window').first().json.subject + ' từ ' + $('Compute SLA Window').first().json.sender_email + ' - Hạn cam kết: 1 giờ' }}",
+        "method": "POST",
+        "url": "http://localhost:4000/api/v1/mail/dispatch",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  toEmail: \"tranngo170770@gmail.com\",\n  subject: ('🚨 [KHẨN CẤP P1] SỰ CỐ HỆ THỐNG: ' + $('Compute SLA Window').first().json.subject),\n  html: (`<!DOCTYPE html>\n<html lang=\"vi\">\n<head><meta charset=\"UTF-8\"><title>Cảnh Báo Khẩn Cấp P1</title></head>\n<body style=\"margin:0;padding:20px;background:#0f172a;font-family:sans-serif;color:#1e293b;\">\n  <div style=\"max-width:600px;margin:auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 10px 25px rgba(0,0,0,0.5);\">\n    <div style=\"background:#dc2626;padding:25px;color:#fff;text-align:center;\">\n      <h2 style=\"margin:0;font-size:22px;\">🚨 BÁO ĐỘNG SỰ CỐ KHẨN CẤP CẤP ĐỘ P1</h2>\n      <p style=\"margin:6px 0 0 0;font-size:14px;opacity:0.9;\">Cam kết phản hồi trong vòng 1 GIỜ</p>\n    </div>\n    <div style=\"padding:25px;\">\n      <p style=\"color:#b91c1c;font-weight:bold;\">Hệ thống phát hiện email sự cố nghiêm trọng:</p>\n      <table width=\"100%\" cellpadding=\"8\" style=\"background:#fef2f2;border:1px solid #fecaca;border-radius:8px;font-size:14px;\">\n        <tr><td width=\"30%\" style=\"font-weight:bold;color:#991b1b;\">Người gửi:</td><td>${$('Compute SLA Window').first().json.sender_email}</td></tr>\n        <tr><td style=\"font-weight:bold;color:#991b1b;\">Tiêu đề:</td><td>${$('Compute SLA Window').first().json.subject}</td></tr>\n        <tr><td style=\"font-weight:bold;color:#991b1b;\">Phòng ban:</td><td>${$('Compute SLA Window').first().json.category} (${$('Compute SLA Window').first().json.department})</td></tr>\n        <tr><td style=\"font-weight:bold;color:#991b1b;\">Lý do khẩn cấp:</td><td>${$('Compute SLA Window').first().json.urgency_reason}</td></tr>\n        <tr><td style=\"font-weight:bold;color:#991b1b;\">Hạn chót SLA:</td><td><strong>${$('Compute SLA Window').first().json.formatted_deadline} (1 GIỜ)</strong></td></tr>\n      </table>\n      <div style=\"margin-top:20px;text-align:center;\">\n        <a href=\"http://localhost:3000/tickets\" style=\"background:#dc2626;color:#fff;text-decoration:none;padding:12px 24px;border-radius:6px;font-weight:bold;display:inline-block;\">Xử Lý Ngay Trên Dashboard</a>\n      </div>\n    </div>\n  </div>\n</body>\n</html>`),\n  workflow_id: \"flow02_department_triage\",\n  event_type: \"N8N_TRIGGER_BACKEND_MAIL\"\n}) }}",
         "options": {}
       }
     },
     {
       "id": "f2-node-09",
       "name": "Send Customer ACK",
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 2.1,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
       "position": [
         2240,
         300
       ],
-      "credentials": {
-        "smtp": {
-          "id": "Jtq10Z7c0pkw5YhZ",
-          "name": "SMTP account"
-        }
-      },
       "onError": "continueRegularOutput",
       "parameters": {
-        "fromEmail": "kieutrangg06123@gmail.com",
-        "toEmail": "={{ $('Compute SLA Window').first().json.sender_email }}",
-        "subject": "={{ '[Xác Nhận] Tiếp nhận yêu cầu: ' + $('Compute SLA Window').first().json.subject + ' [' + $('Compute SLA Window').first().json.tracking_code + ']' }}",
-        "html": "={{ `<!DOCTYPE html>\n<html lang=\"vi\">\n<head><meta charset=\"UTF-8\"><title>Xác Nhận Tiếp Nhận</title></head>\n<body style=\"margin:0;padding:20px;background:#f1f5f9;font-family:sans-serif;color:#1e293b;\">\n  <div style=\"max-width:600px;margin:auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 10px 25px rgba(0,0,0,0.1);\">\n    <div style=\"background:#2563eb;padding:25px;color:#fff;text-align:center;\">\n      <h2 style=\"margin:0;font-size:20px;\">TIẾP NHẬN YÊU CẦU THÀNH CÔNG</h2>\n      <p style=\"margin:6px 0 0 0;font-size:13px;opacity:0.9;\">Mã theo dõi: <strong>${$('Compute SLA Window').first().json.tracking_code}</strong></p>\n    </div>\n    <div style=\"padding:25px;\">\n      <p>Kính gửi <strong>${$('Compute SLA Window').first().json.sender_name || 'Quý khách'}</strong>,</p>\n      <p>Cảm ơn bạn đã liên hệ. Hệ thống đã phân loại và điều phối yêu cầu của bạn đến phòng ban chuyên trách:</p>\n      <table width=\"100%\" cellpadding=\"8\" style=\"background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:14px;margin:16px 0;\">\n        <tr><td width=\"35%\" style=\"font-weight:bold;color:#64748b;\">Mã yêu cầu:</td><td><strong>${$('Compute SLA Window').first().json.tracking_code}</strong></td></tr>\n        <tr><td style=\"font-weight:bold;color:#64748b;\">Phòng ban tiếp nhận:</td><td>${$('Compute SLA Window').first().json.category}</td></tr>\n        <tr><td style=\"font-weight:bold;color:#64748b;\">Mức độ ưu tiên:</td><td><strong>${$('Compute SLA Window').first().json.priority}</strong></td></tr>\n        <tr><td style=\"font-weight:bold;color:#64748b;\">Thời hạn phản hồi cam kết:</td><td>Trước <strong>${$('Compute SLA Window').first().json.formatted_deadline}</strong> (${$('Compute SLA Window').first().json.sla_hours} giờ)</td></tr>\n      </table>\n      <p style=\"font-size:13px;color:#64748b;\">Trân trọng,<br>Hệ thống Tự động hóa Doanh nghiệp</p>\n    </div>\n  </div>\n</body>\n</html>` }}",
-        "text": "={{ 'Xin chào ' + ($('Compute SLA Window').first().json.sender_name || 'Quý khách') + ', yêu cầu của bạn [' + $('Compute SLA Window').first().json.tracking_code + '] đã được tiếp nhận và giao cho phòng ban ' + $('Compute SLA Window').first().json.category + '. Hạn SLA cam kết: ' + $('Compute SLA Window').first().json.formatted_deadline }}",
+        "method": "POST",
+        "url": "http://localhost:4000/api/v1/mail/dispatch",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  toEmail: ($('Compute SLA Window').first().json.sender_email),\n  subject: ('[Xác Nhận] Tiếp nhận yêu cầu: ' + $('Compute SLA Window').first().json.subject + ' [' + $('Compute SLA Window').first().json.tracking_code + ']'),\n  html: (`<!DOCTYPE html>\n<html lang=\"vi\">\n<head><meta charset=\"UTF-8\"><title>Xác Nhận Tiếp Nhận</title></head>\n<body style=\"margin:0;padding:20px;background:#f1f5f9;font-family:sans-serif;color:#1e293b;\">\n  <div style=\"max-width:600px;margin:auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 10px 25px rgba(0,0,0,0.1);\">\n    <div style=\"background:#2563eb;padding:25px;color:#fff;text-align:center;\">\n      <h2 style=\"margin:0;font-size:20px;\">TIẾP NHẬN YÊU CẦU THÀNH CÔNG</h2>\n      <p style=\"margin:6px 0 0 0;font-size:13px;opacity:0.9;\">Mã theo dõi: <strong>${$('Compute SLA Window').first().json.tracking_code}</strong></p>\n    </div>\n    <div style=\"padding:25px;\">\n      <p>Kính gửi <strong>${$('Compute SLA Window').first().json.sender_name || 'Quý khách'}</strong>,</p>\n      <p>Cảm ơn bạn đã liên hệ. Hệ thống đã phân loại và điều phối yêu cầu của bạn đến phòng ban chuyên trách:</p>\n      <table width=\"100%\" cellpadding=\"8\" style=\"background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:14px;margin:16px 0;\">\n        <tr><td width=\"35%\" style=\"font-weight:bold;color:#64748b;\">Mã yêu cầu:</td><td><strong>${$('Compute SLA Window').first().json.tracking_code}</strong></td></tr>\n        <tr><td style=\"font-weight:bold;color:#64748b;\">Phòng ban tiếp nhận:</td><td>${$('Compute SLA Window').first().json.category}</td></tr>\n        <tr><td style=\"font-weight:bold;color:#64748b;\">Mức độ ưu tiên:</td><td><strong>${$('Compute SLA Window').first().json.priority}</strong></td></tr>\n        <tr><td style=\"font-weight:bold;color:#64748b;\">Thời hạn phản hồi cam kết:</td><td>Trước <strong>${$('Compute SLA Window').first().json.formatted_deadline}</strong> (${$('Compute SLA Window').first().json.sla_hours} giờ)</td></tr>\n      </table>\n      <p style=\"font-size:13px;color:#64748b;\">Trân trọng,<br>Hệ thống Tự động hóa Doanh nghiệp</p>\n    </div>\n  </div>\n</body>\n</html>`),\n  workflow_id: \"flow02_department_triage\",\n  event_type: \"N8N_TRIGGER_BACKEND_MAIL\"\n}) }}",
         "options": {}
       }
     },

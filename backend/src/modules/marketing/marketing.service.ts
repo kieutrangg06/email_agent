@@ -96,9 +96,16 @@ export class MarketingService implements OnModuleInit {
           approved_at TIMESTAMP,
           rejection_reason TEXT,
           created_by VARCHAR(150) DEFAULT 'Mai Hương Lan (Admin)',
+          brand_color VARCHAR(30) DEFAULT '#2563eb',
+          logo_url TEXT DEFAULT '',
+          company_name VARCHAR(150) DEFAULT 'VKU Enterprise',
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+
+        ALTER TABLE marketing_templates ADD COLUMN IF NOT EXISTS brand_color VARCHAR(30) DEFAULT '#2563eb';
+        ALTER TABLE marketing_templates ADD COLUMN IF NOT EXISTS logo_url TEXT DEFAULT '';
+        ALTER TABLE marketing_templates ADD COLUMN IF NOT EXISTS company_name VARCHAR(150) DEFAULT 'VKU Enterprise';
 
         CREATE TABLE IF NOT EXISTS marketing_campaigns (
           id SERIAL PRIMARY KEY,
@@ -352,8 +359,30 @@ export class MarketingService implements OnModuleInit {
         `);
       }
 
+      // Đảm bảo các mẫu hiện có đều có bộ nhận diện cố định (Màu sắc & Tên công ty)
+      await this.db.query(`
+        UPDATE marketing_templates
+        SET
+          brand_color = COALESCE(NULLIF(brand_color, ''),
+            CASE
+              WHEN campaign_type = 'CHRISTMAS' THEN '#dc2626'
+              WHEN campaign_type = 'NEW_YEAR' THEN '#d97706'
+              WHEN campaign_type = 'HEALTH_CARE' THEN '#059669'
+              WHEN campaign_type = 'PROMOTION' THEN '#7c3aed'
+              ELSE '#2563eb'
+            END
+          ),
+          company_name = COALESCE(NULLIF(company_name, ''),
+            CASE
+              WHEN campaign_type = 'HEALTH_CARE' THEN 'VKU Care Center'
+              ELSE 'VKU Enterprise'
+            END
+          )
+        WHERE brand_color IS NULL OR brand_color = '' OR company_name IS NULL OR company_name = '';
+      `);
+
       this.initialized = true;
-      this.logger.log('Marketing Multi-Channel Templates, Dynamic Fields & Guardrails schema ready.');
+      this.logger.log('Marketing Multi-Channel Templates, Dynamic Fields, Branding & Guardrails schema ready.');
     } catch (err: any) {
       this.logger.error(`Failed to init marketing schema: ${err.message}`);
     }
@@ -644,6 +673,9 @@ export class MarketingService implements OnModuleInit {
     campaign_type: string;
     subject_template?: string;
     body_template: string;
+    brand_color?: string;
+    logo_url?: string;
+    company_name?: string;
     created_by?: string;
   }) {
     await this.ensureSchemaAndSeed();
@@ -652,6 +684,9 @@ export class MarketingService implements OnModuleInit {
     }
 
     const channel = (dto.channel || 'EMAIL').toUpperCase();
+    const brandColor = this.sanitizeHexColor(dto.brand_color);
+    const logoUrl = this.sanitizeLogoUrl(dto.logo_url);
+    const companyName = String(dto.company_name || 'VKU Enterprise').trim() || 'VKU Enterprise';
     const guard = await this.runPreGuardrail({
       channel,
       subject_template: dto.subject_template,
@@ -661,9 +696,10 @@ export class MarketingService implements OnModuleInit {
     const res = await this.db.query(
       `INSERT INTO marketing_templates (
          name, channel, campaign_type, subject_template, body_template,
-         used_fields, status, guardrail_passed, guardrail_issues, created_by, updated_at
+         used_fields, status, guardrail_passed, guardrail_issues,
+         brand_color, logo_url, company_name, created_by, updated_at
        )
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'DRAFT', $7, $8::jsonb, $9, NOW())
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'DRAFT', $7, $8::jsonb, $9, $10, $11, $12, NOW())
        RETURNING *;`,
       [
         dto.name.trim(),
@@ -674,6 +710,9 @@ export class MarketingService implements OnModuleInit {
         JSON.stringify(guard.used_fields),
         guard.passed,
         JSON.stringify(guard.issues),
+        brandColor,
+        logoUrl,
+        companyName,
         dto.created_by || 'Mai Hương Lan (Admin)',
       ],
     );
@@ -683,8 +722,8 @@ export class MarketingService implements OnModuleInit {
         source: 'marketing-backend',
         event_type: 'TEMPLATE_CREATED',
         workflow_id: 'marketing_template_manager',
-        description: `Tạo mới Template "${dto.name}" (Kênh ${channel}) — Pre-Guardrail: ${guard.passed ? 'PASSED' : 'FAILED'}`,
-        payload_snapshot: { id: res.rows[0].id, channel, guardrail: guard },
+        description: `Tạo mới Template "${dto.name}" (Kênh ${channel}, Brand: ${companyName}) — Pre-Guardrail: ${guard.passed ? 'PASSED' : 'FAILED'}`,
+        payload_snapshot: { id: res.rows[0].id, channel, brandColor, companyName, guardrail: guard },
       })
       .catch(() => {});
 
@@ -699,12 +738,18 @@ export class MarketingService implements OnModuleInit {
       campaign_type?: string;
       subject_template?: string;
       body_template?: string;
+      brand_color?: string;
+      logo_url?: string;
+      company_name?: string;
     },
   ) {
     const existing = await this.getTemplateById(id);
     const channel = (dto.channel || existing.channel).toUpperCase();
     const subject = dto.subject_template !== undefined ? dto.subject_template : existing.subject_template;
     const body = dto.body_template !== undefined ? dto.body_template : existing.body_template;
+    const brandColor = dto.brand_color !== undefined ? this.sanitizeHexColor(dto.brand_color) : this.sanitizeHexColor(existing.brand_color);
+    const logoUrl = dto.logo_url !== undefined ? this.sanitizeLogoUrl(dto.logo_url) : this.sanitizeLogoUrl(existing.logo_url);
+    const companyName = dto.company_name !== undefined ? String(dto.company_name || 'VKU Enterprise').trim() : (existing.company_name || 'VKU Enterprise');
 
     const guard = await this.runPreGuardrail({
       channel,
@@ -724,10 +769,13 @@ export class MarketingService implements OnModuleInit {
            status = 'PENDING_APPROVAL',
            guardrail_passed = $7,
            guardrail_issues = $8::jsonb,
+           brand_color = $9,
+           logo_url = $10,
+           company_name = $11,
            approved_by = NULL,
            approved_at = NULL,
            updated_at = NOW()
-       WHERE id = $9
+       WHERE id = $12
        RETURNING *;`,
       [
         (dto.name || existing.name).trim(),
@@ -738,6 +786,9 @@ export class MarketingService implements OnModuleInit {
         JSON.stringify(guard.used_fields),
         guard.passed,
         JSON.stringify(guard.issues),
+        brandColor,
+        logoUrl,
+        companyName,
         id,
       ],
     );
@@ -754,11 +805,172 @@ export class MarketingService implements OnModuleInit {
     return { success: true, id };
   }
 
+  private sanitizeHexColor(raw?: string | null): string {
+    const c = String(raw || '').trim();
+    return /^#[0-9a-fA-F]{3,8}$/.test(c) ? c : '#2563eb';
+  }
+
+  private sanitizeLogoUrl(raw?: string | null): string {
+    const u = String(raw || '').trim();
+    if (!u) return '';
+    if (/^(https?:\/\/|\/)[a-zA-Z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/.test(u)) return u;
+    return '';
+  }
+
+  private renderTemplateHtml(params: {
+    tpl: any;
+    campaignType?: string;
+    renderedSubject: string;
+    renderedBody: string;
+    triggeredBy: string;
+  }): string {
+    const { tpl, campaignType, renderedSubject, renderedBody, triggeredBy } = params;
+    const brandColor = this.sanitizeHexColor(tpl?.brand_color);
+    const logoUrl = this.sanitizeLogoUrl(tpl?.logo_url);
+    const companyName = String(tpl?.company_name || 'VKU Enterprise')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    const safeSubject = String(renderedSubject || '')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    const safeBody = String(renderedBody || '')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+    const logoBlock = logoUrl
+      ? `<img src="${logoUrl}" alt="${companyName}" style="max-height:38px;max-width:160px;object-fit:contain;background:#ffffff;padding:4px 8px;border-radius:8px;" />`
+      : `<div style="display:inline-block;padding:6px 12px;border-radius:8px;background:rgba(255,255,255,0.2);font-weight:800;font-size:13px;letter-spacing:0.5px;">${companyName}</div>`;
+
+    return `
+      <!DOCTYPE html>
+      <html><head><meta charset="utf-8" /></head>
+      <body style="margin:0;padding:24px;background:#f8fafc;font-family:Arial,sans-serif;color:#1e293b;">
+        <div style="max-width:620px;margin:0 auto;background:#ffffff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;">
+          <div style="background:${brandColor};padding:24px;color:#ffffff;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;">
+              ${logoBlock}
+              <span style="font-size:11px;text-transform:uppercase;letter-spacing:1px;opacity:0.9;">
+                Template #${tpl?.id || ''} &bull; ${campaignType || tpl?.campaign_type || 'MARKETING'}
+              </span>
+            </div>
+            <h2 style="margin:0;font-size:20px;line-height:1.35;">${safeSubject || companyName}</h2>
+          </div>
+          <div style="padding:26px;font-size:14px;line-height:1.75;white-space:pre-line;color:#334155;">
+            ${safeBody}
+          </div>
+          <div style="padding:14px 26px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:11px;color:#64748b;">
+            <b>${companyName}</b> &bull; Phát hành qua Backend Guardrail Engine &bull; Approved by ${tpl?.approved_by || 'Admin'} &bull; Trigger: ${triggeredBy}
+          </div>
+        </div>
+      </body></html>
+    `;
+  }
+
+  private extractJsonObject(rawText: string): Record<string, any> | null {
+    const clean = String(rawText || '').replace(/```json/gi, '').replace(/```/g, '').trim();
+    const s = clean.indexOf('{');
+    const e = clean.lastIndexOf('}');
+    if (s === -1 || e <= s) return null;
+    try {
+      return JSON.parse(clean.slice(s, e + 1));
+    } catch {
+      return null;
+    }
+  }
+
+  private async callMarketingLlmJson(
+    systemPrompt: string,
+    userPrompt: string,
+  ): Promise<{ data: Record<string, any> | null; engine: string }> {
+    // 1. Ưu tiên gọi Google Gemini API nếu có GEMINI_API_KEY
+    const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_GEMINI_API_KEY || '').trim();
+    if (geminiKey) {
+      const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+      for (const model of models) {
+        try {
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: AbortSignal.timeout(8000),
+              body: JSON.stringify({
+                contents: [
+                  {
+                    role: 'user',
+                    parts: [{ text: `${systemPrompt}\n\n${userPrompt}\n\nCHỈ TRẢ VỀ JSON HỢP LỆ.` }],
+                  },
+                ],
+                generationConfig: {
+                  temperature: 0.25,
+                  responseMimeType: 'application/json',
+                },
+              }),
+            },
+          );
+          if (res.ok) {
+            const json: any = await res.json();
+            const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            const parsed = this.extractJsonObject(text);
+            if (parsed) return { data: parsed, engine: `gemini:${model}` };
+          }
+        } catch {
+          // Thử model kế tiếp hoặc fallback sang Ollama
+        }
+      }
+    }
+
+    // 2. Thử gọi Ollama Self-Hosted (VPS / Local)
+    const endpoints = process.env.OLLAMA_BASE_URL
+      ? [process.env.OLLAMA_BASE_URL.replace(/\/+$/, '')]
+      : ['http://127.0.0.1:11434', 'http://host.docker.internal:11434'];
+    const ollamaModel = process.env.OLLAMA_MODEL || 'qwen2.5:1.5b';
+
+    for (const ep of endpoints) {
+      try {
+        const probe = await fetch(`${ep}/api/tags`, { signal: AbortSignal.timeout(1500) });
+        if (!probe.ok) continue;
+        const tagData: any = await probe.json().catch(() => ({}));
+        const activeModel = tagData?.models?.[0]?.name || ollamaModel;
+
+        const chatRes = await fetch(`${ep}/api/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(15000),
+          body: JSON.stringify({
+            model: activeModel,
+            stream: false,
+            format: 'json',
+            keep_alive: '24h',
+            options: { temperature: 0.2, num_ctx: 1536, num_predict: 380 },
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt },
+            ],
+          }),
+        });
+        if (chatRes.ok) {
+          const cJson: any = await chatRes.json();
+          const parsed = this.extractJsonObject(cJson?.message?.content || '');
+          if (parsed) return { data: parsed, engine: `ollama:${activeModel}` };
+        }
+      } catch {
+        // Bỏ qua endpoint không phản hồi
+      }
+    }
+
+    return { data: null, engine: 'rule-based-fallback' };
+  }
+
   // AI CHỈ GỢI Ý BẢN NHÁP (KHÔNG LƯU APPROVED, KHÔNG TỰ GỬI)
-  async suggestTemplateDraft(dto: { channel: string; campaign_type: string; goal?: string }) {
+  async suggestTemplateDraft(dto: { channel: string; campaign_type: string; goal?: string; company_name?: string }) {
     const channel = (dto.channel || 'EMAIL').toUpperCase();
     const type = (dto.campaign_type || 'FOLLOW_UP').toUpperCase();
     const goal = (dto.goal || '').trim();
+    const companyName = (dto.company_name || 'VKU Enterprise').trim();
+
+    const fieldDefs = await this.getDynamicFields();
+    const allowedFieldList = fieldDefs.map((f: any) => `{{${f.field_key}}}`).join(', ');
 
     const presetMap: Record<string, Record<string, { subject: string; body: string }>> = {
       CHRISTMAS: {
@@ -839,28 +1051,46 @@ export class MarketingService implements OnModuleInit {
       },
     };
 
-    const chosen =
+    const fallbackChosen =
       (presetMap[type] && presetMap[type][channel]) ||
       (presetMap.FOLLOW_UP && presetMap.FOLLOW_UP[channel]) ||
       presetMap.FOLLOW_UP.EMAIL;
 
-    const suggestedBody = goal
-      ? `${chosen.body}\n\nGhi chú chiến dịch: ${goal}`
-      : chosen.body;
+    const llmRes = await this.callMarketingLlmJson(
+      `Bạn là chuyên viên soạn Template Marketing cho doanh nghiệp "${companyName}".
+Chỉ trả về JSON gồm 2 trường: {"subject_template": "...", "body_template": "..."}.
+QUY TẮC BẮT BUỘC:
+1. Chỉ được phép dùng các biến động hợp lệ sau: ${allowedFieldList}. TUYỆT ĐỐI KHÔNG dùng ngoặc vuông kiểu [Tên Khách Hàng] hay [Your Name].
+2. Với kênh SMS: subject_template = "", body_template viết tiếng Việt không dấu ngắn dưới 160 ký tự.
+3. Với kênh EMAIL: subject_template trang trọng, body_template có lời chào dùng {{gender}} {{first_name}} hoặc {{full_name}}, lồng {{param1}} và {{param2}}, ký tên ${companyName}.
+4. Với ZALO/TELEGRAM: subject_template = "", trình bày súc tích, lịch sự.`,
+      `Hãy gợi ý bản nháp template cho kênh ${channel}, loại chiến dịch ${type}${goal ? `, mục tiêu: ${goal}` : ''}.`,
+    );
+
+    let finalSubject = channel === 'EMAIL' ? String(llmRes.data?.subject_template || '').trim() : '';
+    let finalBody = String(llmRes.data?.body_template || '').trim();
+    let aiEngine = llmRes.engine;
+
+    if (!finalBody || finalBody.length < 20 || (channel === 'EMAIL' && !finalSubject)) {
+      finalSubject = channel === 'EMAIL' ? fallbackChosen.subject : '';
+      finalBody = goal ? `${fallbackChosen.body}\n\nGhi chú chiến dịch: ${goal}` : fallbackChosen.body;
+      aiEngine = 'preset-fallback';
+    }
 
     const guard = await this.runPreGuardrail({
       channel,
-      subject_template: chosen.subject,
-      body_template: suggestedBody,
+      subject_template: finalSubject,
+      body_template: finalBody,
     });
 
     return {
       mode: 'AI_DRAFT_SUGGESTION_ONLY',
+      ai_engine: aiEngine,
       warning: 'Đây chỉ là bản nháp gợi ý từ AI — Bắt buộc con người kiểm tra, chỉnh sửa và Admin phê duyệt trước khi gửi.',
       channel,
       campaign_type: type,
-      subject_template: channel === 'EMAIL' ? chosen.subject : '',
-      body_template: suggestedBody,
+      subject_template: finalSubject,
+      body_template: finalBody,
       guardrail_preview: guard,
     };
   }
@@ -874,7 +1104,7 @@ export class MarketingService implements OnModuleInit {
       body_template: tpl.body_template,
     });
 
-    // 1. Chấm điểm Nội dung (ai_content_score)
+    // 1. Đánh giá quy tắc nền (Content, Timing, Audience & Guardrail)
     let contentScore = 70;
     const notes: string[] = [];
     if (guard.used_fields.length >= 2) {
@@ -904,32 +1134,30 @@ export class MarketingService implements OnModuleInit {
     }
     contentScore = Math.min(98, Math.max(15, contentScore));
 
-    // 2. Chấm điểm Tính hợp lý Thời gian gửi (ai_timing_score)
+    // 2. Chấm điểm Thời gian gửi (ai_timing_score)
     let timingScore = 88;
-    const timingGuide: Record<string, string> = {
-      CHRISTMAS: 'Khung tối ưu cho chiến dịch Giáng sinh: 09:00 sáng các ngày 18/12 - 23/12.',
-      NEW_YEAR: 'Khung tối ưu cho chiến dịch Năm mới: 08:30 sáng ngày mùng 1 - mùng 3 hoặc trước giao thừa 24h.',
-      HEALTH_CARE: 'Khung tối ưu cho Chăm sóc sức khỏe: 08:00 - 09:30 sáng đầu tuần.',
-      FOLLOW_UP: 'Khung tối ưu cho Follow-up báo giá: 09:00 - 10:30 sáng sau 48h kể từ lần liên hệ cuối.',
-      PROMOTION: 'Khung tối ưu cho Khuyến mãi: 10:00 sáng hoặc 19:30 tối (tránh gửi sau 21:00).',
-    };
-    notes.push(timingGuide[tpl.campaign_type] || 'Nên gửi trong khung giờ hành chính 08:30 - 17:00.');
-
+    let isBadNightTime = false;
+    let scheduledHourLabel = 'Giờ hành chính mặc định';
     if (context?.scheduled_at) {
       const dt = new Date(context.scheduled_at);
-      const hour = dt.getHours();
-      if (hour >= 8 && hour <= 17) {
-        timingScore = 94;
-        notes.push(`Giờ hẹn (${hour}h) nằm trong khung giờ vàng hành chính, tỷ lệ mở cao.`);
-      } else if (hour >= 21 || hour < 7) {
-        timingScore = 48;
-        notes.push(`Cảnh báo thời điểm: gửi lúc ${hour}h (đêm khuya/sáng sớm) dễ gây phiền khách hàng!`);
-      } else {
-        timingScore = 78;
+      if (!isNaN(dt.getTime())) {
+        const hour = dt.getHours();
+        scheduledHourLabel = `${dt.toLocaleDateString('vi-VN')} ${String(hour).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+        if (hour >= 8 && hour <= 17) {
+          timingScore = 94;
+          notes.push(`Giờ hẹn (${scheduledHourLabel}) nằm trong khung giờ hành chính, tỷ lệ mở cao.`);
+        } else if (hour >= 21 || hour < 7) {
+          isBadNightTime = true;
+          timingScore = 38;
+          notes.push(`Cảnh báo thời điểm: gửi lúc ${scheduledHourLabel} (đêm khuya/sáng sớm) gây phiền khách hàng!`);
+        } else {
+          timingScore = 76;
+          notes.push(`Giờ hẹn (${scheduledHourLabel}) ngoài giờ hành chính nhưng vẫn chấp nhận được.`);
+        }
       }
     }
 
-    // 3. Chấm điểm Phù hợp Đối tượng mục tiêu (ai_audience_score)
+    // 3. Chấm điểm Đối tượng mục tiêu (ai_audience_score)
     let audienceScore = 86;
     const segment = (context?.target_segment || 'ALL').toUpperCase();
     if (tpl.campaign_type === 'FOLLOW_UP' && (segment === 'QUOTED' || segment === 'NEW_INQUIRY')) {
@@ -943,7 +1171,44 @@ export class MarketingService implements OnModuleInit {
       notes.push('Có khai thác trường ngày sinh (dob) giúp tăng mức độ gắn kết nhóm khách hàng chăm sóc định kỳ.');
     }
 
-    const totalScore = Math.round((contentScore * 0.45 + timingScore * 0.25 + audienceScore * 0.3));
+    // 4. Gọi LLM thật (Gemini hoặc Ollama) để đánh giá ngữ nghĩa nội dung, giờ gửi & đối tượng nhận
+    const llmScore = await this.callMarketingLlmJson(
+      `Bạn là chuyên gia đánh giá chiến dịch Marketing (AI Scoring).
+Hãy chấm điểm template theo 3 tiêu chí (thang 0-100) và giải thích ngắn bằng tiếng Việt.
+Trả về JSON: {"content_score": number, "timing_score": number, "audience_score": number, "evaluation_notes": "string"}`,
+      `Kênh: ${tpl.channel}
+Loại chiến dịch: ${tpl.campaign_type}
+Công ty: ${tpl.company_name || 'VKU Enterprise'}
+Tiêu đề: ${tpl.subject_template || '(Không có)'}
+Nội dung:\n${tpl.body_template}
+Dynamic fields hợp lệ đã dùng: ${guard.used_fields.join(', ') || 'Không có'}
+Pre-Guardrail passed: ${guard.passed} (${guard.issues.join('; ') || 'Không có lỗi'})
+Thời điểm dự kiến gửi: ${scheduledHourLabel}
+Tệp đối tượng nhận: ${segment}`,
+    );
+
+    let aiEngine = llmScore.engine;
+    if (llmScore.data) {
+      const llmC = Number(llmScore.data.content_score);
+      const llmT = Number(llmScore.data.timing_score);
+      const llmA = Number(llmScore.data.audience_score);
+      if (!isNaN(llmC) && llmC >= 10 && llmC <= 100) {
+        contentScore = guard.passed ? Math.round((contentScore + llmC) / 2) : Math.min(45, Math.round(llmC));
+      }
+      if (!isNaN(llmT) && llmT >= 10 && llmT <= 100) {
+        timingScore = isBadNightTime ? Math.min(48, Math.round(llmT)) : Math.round((timingScore + llmT) / 2);
+      }
+      if (!isNaN(llmA) && llmA >= 10 && llmA <= 100) {
+        audienceScore = Math.round((audienceScore + llmA) / 2);
+      }
+      if (llmScore.data.evaluation_notes) {
+        notes.unshift(`[${aiEngine}] ${String(llmScore.data.evaluation_notes).trim()}`);
+      }
+    } else {
+      aiEngine = 'rule-based-fallback';
+    }
+
+    const totalScore = Math.round(contentScore * 0.45 + timingScore * 0.25 + audienceScore * 0.3);
     const nextStatus = tpl.status === 'DRAFT' ? 'PENDING_APPROVAL' : tpl.status;
 
     const updated = await this.db.query(
@@ -979,12 +1244,12 @@ export class MarketingService implements OnModuleInit {
         source: 'marketing-backend',
         event_type: 'TEMPLATE_AI_SCORED',
         workflow_id: 'ai_template_scoring',
-        description: `AI chấm điểm Template #${id} "${tpl.name}": ${totalScore}/100 (Guardrail: ${guard.passed ? 'PASSED' : 'BLOCKED'})`,
-        payload_snapshot: { id, totalScore, contentScore, timingScore, audienceScore, guard },
+        description: `[${aiEngine}] AI chấm điểm Template #${id} "${tpl.name}": ${totalScore}/100 (Tệp: ${segment}, Giờ: ${scheduledHourLabel}, Guardrail: ${guard.passed ? 'PASSED' : 'BLOCKED'})`,
+        payload_snapshot: { id, aiEngine, totalScore, contentScore, timingScore, audienceScore, segment, scheduledHourLabel, guard },
       })
       .catch(() => {});
 
-    return updated.rows[0];
+    return { ...updated.rows[0], ai_engine: aiEngine };
   }
 
   // ADMIN PHÊ DUYỆT / TỪ CHỐI TEMPLATE (BẮT BUỘC CON NGƯỜI QUYẾT ĐỊNH)
@@ -1307,30 +1572,17 @@ export class MarketingService implements OnModuleInit {
 
       let deliveryStatus = 'CHANNEL_DISPATCHED';
       if (tpl.channel === 'EMAIL') {
-        const htmlEmail = `
-          <!DOCTYPE html>
-          <html><head><meta charset="utf-8" /></head>
-          <body style="margin:0;padding:24px;background:#f8fafc;font-family:Arial,sans-serif;color:#1e293b;">
-            <div style="max-width:620px;margin:0 auto;background:#ffffff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;">
-              <div style="background:linear-gradient(135deg,#2563eb 0%,#4f46e5 100%);padding:24px;color:#ffffff;">
-                <div style="font-size:11px;text-transform:uppercase;letter-spacing:1px;opacity:0.85;">
-                  Template Đã Duyệt #${tpl.id} &bull; ${campaign.campaign_type}
-                </div>
-                <h2 style="margin:8px 0 0 0;font-size:20px;">${item.rendered_subject}</h2>
-              </div>
-              <div style="padding:26px;font-size:14px;line-height:1.75;white-space:pre-line;color:#334155;">
-                ${item.rendered_body.replace(/</g, '&lt;').replace(/>/g, '&gt;')}
-              </div>
-              <div style="padding:14px 26px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:11px;color:#64748b;">
-                Phát hành qua Backend Guardrail Engine &bull; Approved by ${tpl.approved_by || 'Admin'} &bull; Trigger: ${triggeredBy}
-              </div>
-            </div>
-          </body></html>
-        `;
+        const htmlEmail = this.renderTemplateHtml({
+          tpl,
+          campaignType: campaign.campaign_type,
+          renderedSubject: item.rendered_subject,
+          renderedBody: item.rendered_body,
+          triggeredBy,
+        });
         // Gửi email thật cho khách hàng (ưu tiên tối đa 3 email thật mỗi đợt chạy demo để tránh rate-limit)
         if (sentCount < 3 && item.recipient_contact.includes('@')) {
           const mailRes = await this.mailService
-            .sendMail(item.recipient_contact, item.rendered_subject, htmlEmail, 'VKU Enterprise Marketing')
+            .sendMail(item.recipient_contact, item.rendered_subject, htmlEmail, tpl.company_name || 'VKU Enterprise Marketing')
             .catch(() => null);
           deliveryStatus = mailRes ? 'SENT' : 'CHANNEL_DISPATCHED';
         } else {
@@ -1504,6 +1756,212 @@ export class MarketingService implements OnModuleInit {
       campaign_id: campaignId || null,
       message: 'Đã phát tín hiệu qua n8n Trigger! n8n sẽ gọi ngược về Backend API để lấy Template đã duyệt và gửi đi.',
       dispatched_at: new Date().toISOString(),
+    };
+  }
+
+  // =========================================================================
+  // 6. LANDING PAGE CÔNG KHAI (CHỌN TEMPLATE ID + NHẬP DYNAMIC FIELDS)
+  // =========================================================================
+  async getLandingTemplates() {
+    await this.ensureSchemaAndSeed();
+    const [templates, dynamicFields] = await Promise.all([
+      this.getTemplates({ status: 'APPROVED' }),
+      this.getDynamicFields(),
+    ]);
+    return {
+      templates,
+      dynamic_fields: dynamicFields,
+    };
+  }
+
+  async submitLandingPage(dto: {
+    template_id: number;
+    first_name: string;
+    last_name?: string;
+    gender?: string;
+    dob?: string;
+    email: string;
+    phone?: string;
+    company_name?: string;
+    deal_name?: string;
+    expected_budget?: number;
+    param1?: string;
+    param2?: string;
+    preview_only?: boolean;
+  }) {
+    await this.ensureSchemaAndSeed();
+    const templateId = Number(dto?.template_id);
+    if (!templateId) {
+      throw new BadRequestException('Vui lòng chọn Template ID hợp lệ');
+    }
+    const email = String(dto?.email || '').trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new BadRequestException('Vui lòng nhập Email hợp lệ');
+    }
+    const firstName = String(dto?.first_name || '').trim();
+    if (!firstName) {
+      throw new BadRequestException('Vui lòng nhập Tên (First Name)');
+    }
+
+    const tpl = await this.getTemplateById(templateId);
+    if (tpl.status !== 'APPROVED') {
+      throw new ForbiddenException(
+        `Template #${tpl.id} "${tpl.name}" chưa được Admin phê duyệt (${tpl.status}). Landing Page chỉ phục vụ Template APPROVED!`,
+      );
+    }
+
+    const lastName = String(dto?.last_name || '').trim();
+    const fullName = `${lastName} ${firstName}`.trim();
+    const gender = String(dto?.gender || 'Anh/Chị').trim();
+    const dob = dto?.dob ? String(dto.dob).slice(0, 10) : null;
+    const phone = String(dto?.phone || '').trim();
+    const companyName = String(dto?.company_name || 'Khách hàng Landing Page').trim();
+
+    // Lưu hoặc cập nhật khách hàng vào crm_customers với đầy đủ First Name, Last Name, Gender, DOB
+    let customerRow: any = null;
+    if (!dto.preview_only) {
+      const custRes = await this.db.query(
+        `INSERT INTO crm_customers (full_name, first_name, last_name, gender, dob, email, phone, company_name, lead_score, updated_at)
+         VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8, 75, NOW())
+         ON CONFLICT (email) DO UPDATE SET
+           full_name = EXCLUDED.full_name,
+           first_name = EXCLUDED.first_name,
+           last_name = EXCLUDED.last_name,
+           gender = EXCLUDED.gender,
+           dob = COALESCE(EXCLUDED.dob, crm_customers.dob),
+           phone = COALESCE(NULLIF(EXCLUDED.phone, ''), crm_customers.phone),
+           company_name = COALESCE(NULLIF(EXCLUDED.company_name, ''), crm_customers.company_name),
+           updated_at = NOW()
+         RETURNING *;`,
+        [fullName, firstName, lastName, gender, dob, email, phone, companyName],
+      );
+      customerRow = custRes.rows[0];
+    }
+
+    const fieldDefs = await this.getDynamicFields();
+    const ctx = await this.buildCustomerContextMap(
+      customerRow || {
+        full_name: fullName,
+        first_name: firstName,
+        last_name: lastName,
+        gender,
+        dob,
+        email,
+        phone,
+        company_name: companyName,
+      },
+      {
+        deal_name: dto.deal_name || 'Gói Giải Pháp Doanh Nghiệp VKU',
+        expected_budget: dto.expected_budget || 50000000,
+      },
+      {
+        param1_value: dto.param1,
+        param2_value: dto.param2,
+      },
+      fieldDefs,
+    );
+
+    const renderedSubject = this.renderString(tpl.subject_template, ctx);
+    const renderedBody = this.renderString(tpl.body_template, ctx);
+    const contact = tpl.channel === 'EMAIL' ? email : phone || email;
+
+    const postGuard = await this.runPostGuardrail({
+      templateStatus: tpl.status,
+      channel: tpl.channel,
+      recipientContact: contact,
+      isUnsubscribed: Boolean(customerRow?.is_unsubscribed),
+      renderedSubject,
+      renderedBody,
+    });
+
+    if (!postGuard.passed) {
+      if (!dto.preview_only) {
+        await this.db.query(
+          `INSERT INTO campaign_dispatch_logs (
+             campaign_id, template_id, customer_id, customer_name, recipient_contact,
+             channel, rendered_subject, rendered_body, guardrail_status, guardrail_reason,
+             delivery_status, triggered_by
+           ) VALUES (NULL,$1,$2,$3,$4,$5,$6,$7,'BLOCKED',$8,'BLOCKED','LANDING_PAGE');`,
+          [tpl.id, customerRow?.id || null, fullName, contact, tpl.channel, renderedSubject, renderedBody, postGuard.reasons.join('; ')],
+        );
+      }
+      return {
+        success: false,
+        preview_only: Boolean(dto.preview_only),
+        template_id: tpl.id,
+        template_name: tpl.name,
+        guardrail_passed: false,
+        guardrail_reasons: postGuard.reasons,
+        rendered_subject: renderedSubject,
+        rendered_body: renderedBody,
+      };
+    }
+
+    const renderedHtml = this.renderTemplateHtml({
+      tpl,
+      campaignType: tpl.campaign_type,
+      renderedSubject,
+      renderedBody,
+      triggeredBy: 'LANDING_PAGE',
+    });
+
+    if (dto.preview_only) {
+      return {
+        success: true,
+        preview_only: true,
+        template_id: tpl.id,
+        template_name: tpl.name,
+        channel: tpl.channel,
+        brand_color: tpl.brand_color,
+        logo_url: tpl.logo_url,
+        company_name: tpl.company_name,
+        guardrail_passed: true,
+        resolved_fields: ctx,
+        rendered_subject: renderedSubject,
+        rendered_body: renderedBody,
+        rendered_html: renderedHtml,
+      };
+    }
+
+    let deliveryStatus = 'CHANNEL_DISPATCHED';
+    if (tpl.channel === 'EMAIL') {
+      const mailRes = await this.mailService
+        .sendMail(email, renderedSubject, renderedHtml, tpl.company_name || 'VKU Enterprise')
+        .catch(() => null);
+      deliveryStatus = mailRes ? 'SENT' : 'CHANNEL_DISPATCHED';
+    }
+
+    await this.db.query(
+      `INSERT INTO campaign_dispatch_logs (
+         campaign_id, template_id, customer_id, customer_name, recipient_contact,
+         channel, rendered_subject, rendered_body, guardrail_status, guardrail_reason,
+         delivery_status, triggered_by
+       ) VALUES (NULL,$1,$2,$3,$4,$5,$6,$7,'PASSED','Landing Page đạt Pre & Post-Guardrail (Template APPROVED)',$8,'LANDING_PAGE');`,
+      [tpl.id, customerRow?.id || null, fullName, contact, tpl.channel, renderedSubject, renderedBody, deliveryStatus],
+    );
+
+    await this.auditService
+      .createLog({
+        source: 'landing-page',
+        event_type: 'LANDING_PAGE_TEMPLATE_DISPATCHED',
+        workflow_id: 'landing_page_dynamic_fields',
+        description: `Landing Page dùng Template #${tpl.id} "${tpl.name}" (${tpl.channel}) gửi cho ${fullName} (${contact}) — ${deliveryStatus}`,
+        payload_snapshot: { template_id: tpl.id, customer_id: customerRow?.id, email, firstName, deliveryStatus },
+      })
+      .catch(() => {});
+
+    return {
+      success: true,
+      preview_only: false,
+      template_id: tpl.id,
+      template_name: tpl.name,
+      channel: tpl.channel,
+      delivery_status: deliveryStatus,
+      guardrail_passed: true,
+      customer: customerRow,
+      rendered_subject: renderedSubject,
+      rendered_body: renderedBody,
+      rendered_html: renderedHtml,
     };
   }
 }

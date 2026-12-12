@@ -73,6 +73,9 @@ export class MarketingController {
       campaign_type: string;
       subject_template?: string;
       body_template: string;
+      brand_color?: string;
+      logo_url?: string;
+      company_name?: string;
       created_by?: string;
     },
   ) {
@@ -161,5 +164,16 @@ export class MarketingController {
   @Get('dispatch-logs')
   async getDispatchLogs(@Query('limit') limit?: string) {
     return this.marketingService.getDispatchLogs(limit ? Number(limit) : 50);
+  }
+
+  // --- LANDING PAGE (KHÁCH HÀNG / NHÂN VIÊN CHỌN TEMPLATE ID & NHẬP DYNAMIC FIELDS) ---
+  @Get('landing/templates')
+  async getLandingTemplates() {
+    return this.marketingService.getLandingTemplates();
+  }
+
+  @Post('landing/submit')
+  async submitLandingPage(@Body() body: any) {
+    return this.marketingService.submitLandingPage(body);
   }
 }

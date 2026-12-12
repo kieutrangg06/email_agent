@@ -122,6 +122,9 @@ CREATE TABLE IF NOT EXISTS marketing_templates (
     subject_template VARCHAR(255),
     body_template TEXT NOT NULL,
     used_fields JSONB DEFAULT '[]'::jsonb,
+    brand_color VARCHAR(30) DEFAULT '#2563eb',
+    logo_url TEXT DEFAULT '',
+    company_name VARCHAR(150) DEFAULT 'VKU Enterprise',
     status VARCHAR(30) NOT NULL DEFAULT 'DRAFT', -- DRAFT, PENDING_APPROVAL, APPROVED, REJECTED
     ai_score INT,
     ai_content_score INT,

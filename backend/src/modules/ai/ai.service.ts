@@ -7,6 +7,7 @@ import { CrmService } from '../crm/crm.service';
 import { DraftsService } from '../drafts/drafts.service';
 import { FinanceService } from '../finance/finance.service';
 import { KnowledgeService } from '../knowledge/knowledge.service';
+import { MarketingService } from '../marketing/marketing.service';
 import { TicketsService } from '../tickets/tickets.service';
 
 export interface LocalAnalyzeDto {
@@ -46,6 +47,7 @@ export class AiService {
     private readonly draftsService: DraftsService,
     private readonly crmService: CrmService,
     private readonly financeService: FinanceService,
+    private readonly marketingService: MarketingService,
   ) {}
 
   private getCandidateEndpoints(): string[] {
@@ -1007,75 +1009,158 @@ ${ragSnippet || '(Không có tài liệu)'}`;
     const recipient = deal.customer_email || targetInputEmail;
     const customerName = deal.customer_name || 'Quý khách';
     const dealName = deal.deal_name || 'Gói giải pháp Email Automation Enterprise';
-    const budgetText = Number(deal.expected_budget || 0).toLocaleString('vi-VN');
+
+    // Luôn lấy Template FOLLOW_UP đã được Admin APPROVED từ PostgreSQL (KHÔNG để AI tự bịa cấu trúc mail!)
+    const approvedTemplates = await this.marketingService.getTemplates({ channel: 'EMAIL', status: 'APPROVED' });
+    const tpl =
+      approvedTemplates.find((t: any) => t.campaign_type === 'FOLLOW_UP') ||
+      approvedTemplates[0];
+    if (!tpl) {
+      throw new Error('Không có Template FOLLOW_UP nào đã được Admin duyệt (APPROVED) để gửi chăm sóc.');
+    }
 
     const probe = await this.probeOllama();
     const model = probe.models[0] || this.defaultModel;
-    let followupBody = `Kính gửi ${customerName},\n\nĐội ngũ tư vấn Enterprise gửi lời hỏi thăm về hồ sơ báo giá "${dealName}" (ngân sách dự kiến ${budgetText} VNĐ). Chúng tôi sẵn sàng sắp xếp buổi demo trực tiếp và điều chỉnh phương án triển khai phù hợp nhất với doanh nghiệp của bạn.\n\nTrân trọng,\nĐội ngũ Kinh doanh Enterprise`;
-
+    // AI Local chỉ hỗ trợ gợi ý ngắn cho biến {{param1}} (sẽ đi qua rào chắn Guardrail trước khi lồng vào Template DB)
+    let param1Note = 'Ưu đãi triển khai miễn phí cấu hình ban đầu (10%)';
     if (probe.available && probe.endpoint) {
       try {
         const llm = await this.callLlmChat(probe.endpoint, model, [
           {
             role: 'system',
             content:
-              'Bạn là Lê Thị Bích - Chuyên viên CSKH & Kinh doanh B2B (Flow 8). Hãy viết một bức thư chăm sóc khách hàng ngắn gọn (3 câu), lịch sự hoàn toàn bằng tiếng Việt để hỏi thăm sau khi gửi báo giá và mời hẹn demo 1-1. TUYỆT ĐỐI KHÔNG dùng dấu ngoặc vuông hay placeholder như [Tên Khách Hàng], [Your Name]; luôn dùng tên khách hàng được cung cấp và ký tên "Trân trọng,\nLê Thị Bích - Ban Chăm Sóc Khách Hàng Enterprise".',
+              'Bạn là trợ lý CRM. Chỉ trả về ĐÚNG 1 cụm từ tiếng Việt ngắn gọn (tối đa 12 từ) gợi ý quyền lợi hỗ trợ kèm theo để điền vào {{param1}} trong template chăm sóc báo giá. Không chào hỏi, không ký tên, không dùng ngoặc vuông.',
           },
           {
             role: 'user',
-            content: `Khách hàng: ${customerName}. Gói giải pháp: ${dealName}. Lần chăm sóc thứ ${Number(deal.followup_count || 0) + 1}.`,
+            content: `Khách hàng: ${customerName}. Gói: ${dealName}. Lần nhắc thứ ${Number(deal.followup_count || 0) + 1}.`,
           },
         ]);
-        if (llm.content?.trim()) {
-          followupBody = llm.content
-            .trim()
-            .replace(/\[Tên Khách Hàng\]/gi, customerName)
-            .replace(/Best regards,[\s\S]*$/i, 'Trân trọng,\nLê Thị Bích - Ban Chăm Sóc Khách Hàng Enterprise')
-            .replace(/\[(?:Your Name|Your Position|Your Contact Information|Tên[^\]]*)\]/gi, 'Lê Thị Bích - Ban CSKH Enterprise');
+        const candidateParam = String(llm.content || '').replace(/[\r\n"[\]{}]/g, ' ').trim();
+        if (candidateParam && candidateParam.length >= 6 && candidateParam.length <= 120) {
+          const paramGuard = await this.marketingService.runPreGuardrail({
+            channel: 'SMS',
+            body_template: `Hỗ trợ ${candidateParam} cho khách hàng doanh nghiệp`,
+          });
+          if (paramGuard.passed) {
+            param1Note = candidateParam;
+          }
         }
       } catch (err: any) {
-        this.logger.warn(`AI Local Follow-up fallback template: ${err?.message || err}`);
+        this.logger.warn(`AI Local Follow-up param1 fallback: ${err?.message || err}`);
       }
     }
 
+    const fieldDefs = await this.marketingService.getDynamicFields();
+    const custFullRes = await this.db.query(`SELECT * FROM crm_customers WHERE email = $1 LIMIT 1;`, [recipient]);
+    const custObj = custFullRes.rows[0] || {
+      full_name: customerName,
+      email: recipient,
+      company_name: deal.company_name || 'Quý doanh nghiệp',
+    };
+    const ctx = await this.marketingService.buildCustomerContextMap(
+      custObj,
+      deal,
+      { param1_value: param1Note, param2_value: '31/12/2026' },
+      fieldDefs,
+    );
+
+    const renderText = (raw: string | null) =>
+      String(raw || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (m, k) => ctx[String(k).toLowerCase()] || m);
+
+    const renderedSubject = renderText(tpl.subject_template) || `[CHĂM SÓC BÁO GIÁ] ${dealName}`;
+    const renderedBody = renderText(tpl.body_template);
+
+    const postGuard = await this.marketingService.runPostGuardrail({
+      templateStatus: tpl.status,
+      channel: 'EMAIL',
+      recipientContact: recipient,
+      isUnsubscribed: Boolean(custObj?.is_unsubscribed),
+      renderedSubject,
+      renderedBody,
+    });
+    if (!postGuard.passed) {
+      await this.auditService
+        .createLog({
+          event_type: 'SELF_HOSTED_AI_FOLLOWUP_BLOCKED',
+          workflow_id: 'self_hosted_ai_flow8',
+          description: `[${model}] Post-Guardrail CHẶN gửi follow-up tới ${recipient}: ${postGuard.reasons.join('; ')}`,
+          payload_snapshot: { deal_id: deal.id || null, recipient, reasons: postGuard.reasons },
+        })
+        .catch(() => {});
+      return {
+        success: false,
+        guardrail_passed: false,
+        reasons: postGuard.reasons,
+        engine: 'qwen_self_hosted',
+        model,
+      };
+    }
+
+    const brandColor = /^#[0-9a-fA-F]{3,8}$/.test(String(tpl.brand_color || '')) ? tpl.brand_color : '#2563eb';
+    const companyName = String(tpl.company_name || 'VKU Enterprise').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const htmlBody = `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden;">
-        <div style="background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%); color: #ffffff; padding: 24px;">
-          <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.85;">AI Local Follow-up &bull; ${model}</div>
-          <h2 style="margin: 8px 0 4px 0;">Chăm Sóc &amp; Hỗ Trợ Tư Vấn Giải Pháp</h2>
-          <div style="font-size: 13px; opacity: 0.9;">Cơ hội: <b>${dealName}</b></div>
+      <div style="font-family: Arial, sans-serif; max-width: 620px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden;">
+        <div style="background: ${brandColor}; color: #ffffff; padding: 24px;">
+          <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.9;">
+            ${companyName} &bull; DB Template #${tpl.id} &bull; AI Param (${model})
+          </div>
+          <h2 style="margin: 8px 0 4px 0;">${renderedSubject.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</h2>
         </div>
-        <div style="padding: 24px; color: #1e293b; font-size: 14px; line-height: 1.7; white-space: pre-line;">
-          ${followupBody.replace(/</g, '&lt;').replace(/>/g, '&gt;')}
+        <div style="padding: 24px; color: #1e293b; font-size: 14px; line-height: 1.75; white-space: pre-line;">
+          ${renderedBody.replace(/</g, '&lt;').replace(/>/g, '&gt;')}
         </div>
         <div style="background: #f8fafc; padding: 14px 24px; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0;">
-          Hệ thống CRM AI Automation VKU &bull; Engine: Ollama Self-Hosted Qwen2.5
+          ${companyName} &bull; Approved Template #${tpl.id} (${tpl.approved_by || 'Admin'}) &bull; Backend Guardrail Passed
         </div>
       </div>
     `;
     const sent = await this.mailService
-      .sendMail(recipient, `[CHĂM SÓC BÁO GIÁ - ${model}] ${dealName}`, htmlBody, 'Enterprise AI CRM Follow-up')
+      .sendMail(recipient, renderedSubject, htmlBody, companyName)
       .catch(() => null);
+
+    await this.db
+      .query(
+        `INSERT INTO campaign_dispatch_logs (
+           campaign_id, template_id, customer_id, customer_name, recipient_contact,
+           channel, rendered_subject, rendered_body, guardrail_status, guardrail_reason,
+           delivery_status, triggered_by
+         ) VALUES (NULL,$1,$2,$3,$4,'EMAIL',$5,$6,'PASSED',$7,$8,'QWEN_LOCAL_TEMPLATE');`,
+        [
+          tpl.id,
+          custObj?.id || null,
+          customerName,
+          recipient,
+          renderedSubject,
+          renderedBody,
+          `Dùng Template APPROVED #${tpl.id} + AI gợi ý param1 (${model})`,
+          sent ? 'SENT' : 'FAILED',
+        ],
+      )
+      .catch(() => {});
 
     await this.auditService
       .createLog({
         event_type: 'SELF_HOSTED_AI_FOLLOWUP',
         workflow_id: 'self_hosted_ai_flow8',
-        description: `[${model}] Chăm sóc báo giá tới ${recipient} cho deal "${dealName}" (${((Date.now() - started) / 1000).toFixed(2)}s)`,
-        payload_snapshot: { deal_id: deal.id || null, recipient, dealName, model, provider: 'ollama-local' },
+        description: `[${model}] Chăm sóc báo giá theo Template #${tpl.id} (Guardrail PASSED) tới ${recipient}`,
+        payload_snapshot: { deal_id: deal.id || null, template_id: tpl.id, recipient, dealName, model, provider: 'ollama-local' },
       })
       .catch(() => {});
 
     return {
       success: true,
+      guardrail_passed: true,
+      template_id: tpl.id,
+      template_name: tpl.name,
       engine: 'qwen_self_hosted',
       provider: probe.available ? 'ollama-local' : 'deterministic-fallback',
       model,
       duration_ms: Date.now() - started,
-      service: 'Tự Động Chăm Sóc & Theo Dõi Báo Giá (AI Local)',
+      service: 'Tự Động Chăm Sóc & Theo Dõi Báo Giá (Template DB + Guardrail)',
       recipient,
       result: sent ? 'SENT_SUCCESS' : 'FAILED',
-      generated_message: followupBody,
+      generated_message: renderedBody,
       dispatched_at: new Date().toISOString(),
     };
   }

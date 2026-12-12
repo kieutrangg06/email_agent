@@ -148,23 +148,27 @@
     {
       "id": "f9-node-09",
       "name": "9. Email Chief Accountant Notice",
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 2.1,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
       "position": [
         1880,
         300
       ],
-      "credentials": {
-        "smtp": {
-          "id": "Jtq10Z7c0pkw5YhZ",
-          "name": "SMTP account"
-        }
-      },
       "parameters": {
-        "fromEmail": "kieutrangg06123@gmail.com",
-        "toEmail": "tranngo170770@gmail.com",
-        "subject": "=🚨 [KẾ TOÁN ĐỐI SOÁT] Hóa đơn {{ $('5. Mathematical & Guardrail Verifier Code').first().json.invoice_number }} ({{ $('5. Mathematical & Guardrail Verifier Code').first().json.guardrail_passed ? 'CHỜ DUYỆT CHI' : 'GUARDRAIL CHẶN' }})",
-        "html": "=<!DOCTYPE html>\n<html>\n<body style=\"font-family: Arial, sans-serif; background: #fff5f7; padding: 24px; color: #1e293b;\">\n  <div style=\"max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #fecdd3; padding: 24px;\">\n    <h3 style=\"color: #be123c;\">KẾT QUẢ ĐỐI SOÁT & GUARDRAIL HÓA ĐƠN OCR</h3>\n    <p>Số Hóa Đơn: <strong>{{ $('5. Mathematical & Guardrail Verifier Code').first().json.invoice_number }}</strong></p>\n    <p>MST Người Bán: <code>{{ $('5. Mathematical & Guardrail Verifier Code').first().json.seller_tax_id }}</code></p>\n    <p>Tiền hàng: <strong>{{ Number($('5. Mathematical & Guardrail Verifier Code').first().json.subtotal).toLocaleString('vi-VN') }} VNĐ</strong></p>\n    <p>Tiền VAT ({{ $('5. Mathematical & Guardrail Verifier Code').first().json.vat_rate_pct }}%): <strong>{{ Number($('5. Mathematical & Guardrail Verifier Code').first().json.vat_amount).toLocaleString('vi-VN') }} VNĐ</strong></p>\n    <p>Tổng thanh toán: <strong>{{ Number($('5. Mathematical & Guardrail Verifier Code').first().json.total_amount).toLocaleString('vi-VN') }} VNĐ</strong></p>\n    <p>Trạng thái Kế toán: <strong>PENDING_REVIEW (Chờ Kế toán trưởng bấm Duyệt Chi tại /invoices)</strong></p>\n    <p>Ghi chú Guardrail: <em>{{ $('5. Mathematical & Guardrail Verifier Code').first().json.audit_notes }}</em></p>\n  </div>\n</body>\n</html>",
+        "method": "POST",
+        "url": "http://localhost:4000/api/v1/mail/dispatch",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  toEmail: \"tranngo170770@gmail.com\",\n  subject: `🚨 [KẾ TOÁN ĐỐI SOÁT] Hóa đơn ${$('5. Mathematical & Guardrail Verifier Code').first().json.invoice_number} (${$('5. Mathematical & Guardrail Verifier Code').first().json.guardrail_passed ? 'CHỜ DUYỆT CHI' : 'GUARDRAIL CHẶN'})`,\n  html: `<!DOCTYPE html>\n<html>\n<body style=\"font-family: Arial, sans-serif; background: #fff5f7; padding: 24px; color: #1e293b;\">\n  <div style=\"max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #fecdd3; padding: 24px;\">\n    <h3 style=\"color: #be123c;\">KẾT QUẢ ĐỐI SOÁT & GUARDRAIL HÓA ĐƠN OCR</h3>\n    <p>Số Hóa Đơn: <strong>${$('5. Mathematical & Guardrail Verifier Code').first().json.invoice_number}</strong></p>\n    <p>MST Người Bán: <code>${$('5. Mathematical & Guardrail Verifier Code').first().json.seller_tax_id}</code></p>\n    <p>Tiền hàng: <strong>${Number($('5. Mathematical & Guardrail Verifier Code').first().json.subtotal).toLocaleString('vi-VN')} VNĐ</strong></p>\n    <p>Tiền VAT (${$('5. Mathematical & Guardrail Verifier Code').first().json.vat_rate_pct}%): <strong>${Number($('5. Mathematical & Guardrail Verifier Code').first().json.vat_amount).toLocaleString('vi-VN')} VNĐ</strong></p>\n    <p>Tổng thanh toán: <strong>${Number($('5. Mathematical & Guardrail Verifier Code').first().json.total_amount).toLocaleString('vi-VN')} VNĐ</strong></p>\n    <p>Trạng thái Kế toán: <strong>PENDING_REVIEW (Chờ Kế toán trưởng bấm Duyệt Chi tại /invoices)</strong></p>\n    <p>Ghi chú Guardrail: <em>${$('5. Mathematical & Guardrail Verifier Code').first().json.audit_notes}</em></p>\n  </div>\n</body>\n</html>`,\n  workflow_id: \"flow09_invoice_multimodal_ocr\",\n  event_type: \"N8N_TRIGGER_BACKEND_MAIL\"\n}) }}",
         "options": {}
       }
     },
