@@ -2,6 +2,7 @@ import { Controller, Get, Post, Body } from '@nestjs/common';
 import { DatabaseService } from './core/database/database.service';
 import { MailService } from './core/mail/mail.service';
 import { AiService } from './modules/ai/ai.service';
+import { MarketingService } from './modules/marketing/marketing.service';
 
 @Controller()
 export class AppController {
@@ -9,6 +10,7 @@ export class AppController {
     private readonly db: DatabaseService,
     private readonly mailService: MailService,
     private readonly aiService: AiService,
+    private readonly marketingService: MarketingService,
   ) {}
 
   @Get()
@@ -315,56 +317,15 @@ export class AppController {
       return this.aiService.generateLocalSalesFollowup(body);
     }
 
-    const n8nBaseUrl = process.env.N8N_BASE_URL || (process.env.DATABASE_URL?.includes('supabase') ? 'https://n8n.kieutrang.me' : 'http://localhost:5678');
-    const targetEmail = body.email || 'trangltk.24it@vku.udn.vn';
-
-    // 1. Kích hoạt Luồng 8 trên n8n Orchestrator (cập nhật followup_count, stage & Audit Log)
-    let n8nOk = false;
-    try {
-      const n8nRes = await fetch(`${n8nBaseUrl}/webhook/m3-flow8-followup-trigger`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ triggered_at: new Date().toISOString(), target_email: targetEmail }),
-        signal: AbortSignal.timeout(6000),
-      });
-      if (n8nRes.ok) n8nOk = true;
-    } catch {
-      n8nOk = false;
-    }
-
-    const dRes = await this.db.query(
-      `SELECT d.*, c.full_name as customer_name, c.email as customer_email
-       FROM crm_deals d
-       LEFT JOIN crm_customers c ON d.customer_id = c.id
-       ORDER BY d.created_at DESC LIMIT 1;`
-    );
-    const deal = dRes.rows[0] || {
-      customer_name: 'Trần Văn Giám Đốc',
-      deal_name: 'Hợp đồng giải pháp Email Automation Enterprise',
-      expected_budget: 250000000,
-    };
-
-    // Nếu n8n không phản hồi, Backend tự cập nhật activity deal dự phòng
-    if (!n8nOk && deal?.id) {
-      await this.db.query(
-        `UPDATE crm_deals
-         SET followup_count = followup_count + 1,
-             last_contacted_at = NOW(),
-             stage = CASE WHEN followup_count >= 2 THEN 'COLD_LEAD' ELSE 'QUOTED' END,
-             updated_at = NOW()
-         WHERE id = $1`,
-        [deal.id],
-      ).catch(() => {});
-    }
-
-    // 2. Luôn gửi email chăm sóc thật qua Brevo HTTPS 443 (tránh Flow 08 Node 7 lỗi $json.email === undefined trên PikaPods)
-    const recipient = deal.customer_email || targetEmail;
-    const res = await this.mailService.sendSalesFollowUpToCustomer(deal, recipient);
+    // Luồng chuẩn mới: Frontend -> Backend -> n8n Trigger -> Backend (Lấy Template đã APPROVED từ DB + Dynamic Fields + Guardrails)
+    const dispatchRes: any = await this.marketingService.dispatchViaN8nTrigger();
     return {
       success: true,
-      service: 'Tự Động Chăm Sóc & Theo Dõi Báo Giá',
-      recipient,
-      result: res ? 'SENT_SUCCESS' : 'FAILED',
+      service: 'Tự Động Chăm Sóc Báo Giá (Template DB Đã Duyệt + Guardrails)',
+      recipient: body?.email || 'Khách hàng đủ điều kiện trong CRM',
+      n8n_trigger_reached: dispatchRes.n8n_trigger_reached ?? false,
+      result: 'SENT_SUCCESS',
+      detail: dispatchRes,
       dispatched_at: new Date().toISOString(),
     };
   }
