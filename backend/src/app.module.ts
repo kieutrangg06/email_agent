@@ -6,6 +6,7 @@ import { DraftsModule } from './modules/drafts/drafts.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { CrmModule } from './modules/crm/crm.module';
 import { FinanceModule } from './modules/finance/finance.module';
+import { MarketingModule } from './modules/marketing/marketing.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { KnowledgeModule } from './modules/knowledge/knowledge.module';
@@ -23,9 +24,10 @@ import { AppController } from './app.controller';
     // Member 2: Knowledge RAG & Executive Analytics
     DraftsModule,
     AnalyticsModule,
-    // Member 3: CRM Growth & Finance Invoices
+    // Member 3: CRM Growth, Marketing Multi-Channel Templates & Finance Invoices
     CrmModule,
     FinanceModule,
+    MarketingModule,
     // Enterprise Core Modules
     AuthModule,
     AuditModule,
