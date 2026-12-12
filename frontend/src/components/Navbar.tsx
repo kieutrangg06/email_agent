@@ -16,6 +16,7 @@ import {
   LayoutDashboard,
   AlertTriangle,
   Cpu,
+  Megaphone,
 } from 'lucide-react';
 import { API_BASE_URL } from '../lib/api';
 
@@ -161,6 +162,13 @@ export function Navbar() {
       icon: Users,
       activeColor: 'text-amber-600 bg-amber-50 border-amber-200/80',
       iconColor: 'text-amber-500',
+    },
+    {
+      href: '/campaigns',
+      label: 'Template & Chiến Dịch',
+      icon: Megaphone,
+      activeColor: 'text-blue-600 bg-blue-50 border-blue-200/80',
+      iconColor: 'text-blue-500',
     },
     {
       href: '/invoices',
