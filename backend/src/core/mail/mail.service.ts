@@ -109,7 +109,7 @@ export class MailService {
   }
 
   // Render mẫu Email đã ADMIN DUYỆT từ DB marketing_templates (bảo đảm nhận diện Brand Color / Logo cố định & Guardrail)
-  private async renderFromDbTemplate(
+  async renderFromDbTemplate(
     campaignType: string,
     contextMap: Record<string, string>,
   ): Promise<{ subject: string; html: string; companyName: string } | null> {

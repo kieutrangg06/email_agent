@@ -120,7 +120,26 @@ export class MailController {
       throw new BadRequestException(`Backend Mail Guardrail CHẶN GỬI: ${guardIssues.join(' | ')}`);
     }
 
-    const result = await this.mailService.sendMail(to, subject, html, fromName);
+    let finalSubject = subject;
+    let finalHtml = html;
+    let finalFromName = fromName;
+    if (body?.workflow_id === 'flow05_hitl_approval_send' && !/<(?:div|table|html|body)\b/i.test(html)) {
+      const ticketCode = subject.match(/\bTK-[A-Z0-9-]+\b/i)?.[0] || '';
+      const dbTpl = await this.mailService.renderFromDbTemplate('TICKET_REPLY', {
+        full_name: to.split('@')[0] || 'Quý khách',
+        param1: subject,
+        param2: html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n\n').replace(/<[^>]+>/g, '').trim(),
+        ticket_code: ticketCode,
+        assigned_to: 'Enterprise Support Team',
+      });
+      if (dbTpl) {
+        finalSubject = dbTpl.subject || subject;
+        finalHtml = dbTpl.html;
+        finalFromName = dbTpl.companyName || fromName;
+      }
+    }
+
+    const result = await this.mailService.sendMail(to, finalSubject, finalHtml, finalFromName);
     const ok = Boolean(result);
 
     await this.db
