@@ -1276,7 +1276,7 @@ Trả về JSON: {"is_spam": boolean, "is_phishing": boolean, "spam_confidence":
 
     const systemPrompt = `Bạn là Agent 1 (AI Semantic Triage Agent) tại Backend.
 Phân tích email và phân loại vào 1 trong 4 phòng ban (TECH, SALES, FINANCE, GENERAL), mức ưu tiên (P1, P2, P3, P4) và sắc thái (urgent, positive, neutral, negative).
-Trả về JSON: {"department": "TECH|SALES|FINANCE|GENERAL", "category": "Technical|Sales|Finance|General", "priority": "P1|P2|P3|P4", "sentiment": "urgent|positive|neutral|negative", "confidence": number, "urgency_reason": "string"}`;
+Trả về JSON (không ghi chữ "string", giải thích bằng tiếng Việt): {"department": "TECH|SALES|FINANCE|GENERAL", "category": "Technical|Sales|Finance|General", "priority": "P1|P2|P3|P4", "sentiment": "urgent|positive|neutral|negative", "confidence": 90, "urgency_reason": ""}`;
     const userPrompt = `From: ${senderEmail}\nSubject: ${subject}\nBody: ${body}`;
 
     const ai = await this.callCloudOrLocalAiJson(systemPrompt, userPrompt);
@@ -1303,13 +1303,22 @@ Trả về JSON: {"department": "TECH|SALES|FINANCE|GENERAL", "category": "Techn
       priority = department === 'SALES' ? 'P2' : department === 'FINANCE' ? 'P3' : 'P4';
     }
 
+    const rawUrgency = String(ai.parsed?.urgency_reason || '').trim();
+    const hasVietnamese = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(rawUrgency);
+    const urgencyReason =
+      priority === 'P1'
+        ? hasVietnamese && !['string', 'none', 'null'].includes(rawUrgency.toLowerCase())
+          ? rawUrgency
+          : 'Sự cố nghiêm trọng gây gián đoạn hệ thống, cần kỹ thuật viên xử lý khẩn cấp trong 1 giờ.'
+        : '';
+
     const result = {
       department,
       category,
       priority,
       sentiment: String(ai.parsed?.sentiment || (priority === 'P1' ? 'urgent' : 'neutral')),
       confidence: Number(ai.parsed?.confidence ?? 90),
-      urgency_reason: String(ai.parsed?.urgency_reason || `Phân loại ${category} (${priority}) tại Backend`),
+      urgency_reason: urgencyReason,
     };
     return this.wrapN8nAiOutput(result, ai.engine);
   }
