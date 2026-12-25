@@ -1215,7 +1215,7 @@ export default function CampaignsPage() {
                     </button>
                   )}
 
-                  {tpl.status !== 'REJECTED' && (
+                  {tpl.status === 'PENDING_APPROVAL' && (
                     <button
                       onClick={() => handleRejectTemplate(tpl.id)}
                       disabled={busyId === `reject-${tpl.id}`}
