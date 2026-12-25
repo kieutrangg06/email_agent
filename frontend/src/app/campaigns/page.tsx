@@ -1253,16 +1253,6 @@ export default function CampaignsPage() {
                       <span>Từ Chối</span>
                     </button>
                   )}
-
-                  {tpl.status === 'APPROVED' && (
-                    <Link
-                      href={`/landing?templateId=${tpl.id}`}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 text-xs font-bold transition ml-auto"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Mở Landing Page</span>
-                    </Link>
-                  )}
                 </div>
               </div>
             ))}
