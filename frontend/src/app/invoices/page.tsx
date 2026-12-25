@@ -44,57 +44,6 @@ export default function InvoicesPage() {
   const [activeTab, setActiveTab] = useState<'invoices' | 'logs'>('invoices');
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'VALIDATED' | 'DISCREPANCY_FLAGGED'>('ALL');
   const [search, setSearch] = useState('');
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [busyInvoiceId, setBusyInvoiceId] = useState<number | null>(null);
-
-  const handleApproveInvoice = async (inv: Invoice) => {
-    setBusyInvoiceId(inv.id);
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/finance/invoices/${inv.id}/approve`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ approved_by: 'Kế toán trưởng (Admin)' }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        showToast(data.message || 'Guardrail chặn duyệt thanh toán hóa đơn sai lệch!');
-        return;
-      }
-      showToast(`Đã phê duyệt giải ngân hóa đơn ${inv.invoice_number}!`);
-      await fetchData();
-    } finally {
-      setBusyInvoiceId(null);
-    }
-  };
-
-  const handleRejectInvoice = async (inv: Invoice) => {
-    setBusyInvoiceId(inv.id);
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/finance/invoices/${inv.id}/reject`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          reason: inv.guardrail_issues?.length
-            ? inv.guardrail_issues.join(' | ')
-            : 'Kế toán trưởng từ chối thanh toán — yêu cầu nhà cung cấp kiểm tra và xuất lại hóa đơn.',
-          rejected_by: 'Kế toán trưởng (Admin)',
-        }),
-      });
-      if (res.ok) {
-        showToast(`Đã từ chối hóa đơn ${inv.invoice_number} và ghi nhật ký kiểm toán.`);
-        await fetchData();
-      }
-    } finally {
-      setBusyInvoiceId(null);
-    }
-  };
-
-
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 4500);
-  };
 
   const fetchData = async () => {
     setLoading(true);
@@ -136,13 +85,6 @@ export default function InvoicesPage() {
 
   return (
     <div className="space-y-6">
-      {/* Toast */}
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white text-sm px-4 py-3 rounded-xl shadow-xl border border-rose-500/30 flex items-center gap-2 animate-bounce">
-          <span className="w-2 h-2 rounded-full bg-purple-400"></span>
-          <span>{toastMessage}</span>
-        </div>
-      )}
 
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-rose-100 shadow-sm">
@@ -206,7 +148,7 @@ export default function InvoicesPage() {
           <button
             onClick={() => setActiveTab('invoices')}
             className={`font-semibold text-sm transition pb-2 border-b-2 flex items-center gap-1.5 ${
-              activeTab === 'invoices' ? 'border-purple-600 text-purple-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+              activeTab === 'invoices' ? 'border-rose-600 text-rose-600' : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
             <FileText className="w-4 h-4" />
@@ -215,11 +157,11 @@ export default function InvoicesPage() {
           <button
             onClick={() => setActiveTab('logs')}
             className={`font-semibold text-sm transition pb-2 border-b-2 flex items-center gap-1.5 ${
-              activeTab === 'logs' ? 'border-purple-600 text-purple-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+              activeTab === 'logs' ? 'border-rose-600 text-rose-600' : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>Nhật Ký Kiểm Toán Audit Logs ({auditLogs.length})</span>
+            <span>Nhật Ký Kiểm Toán ({auditLogs.length})</span>
           </button>
         </div>
 
@@ -232,7 +174,7 @@ export default function InvoicesPage() {
                 placeholder="Tìm số HĐ, đơn vị..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-purple-500"
+                className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-rose-400"
               />
             </div>
             {(['ALL', 'VALIDATED', 'DISCREPANCY_FLAGGED'] as const).map((st) => (
@@ -265,13 +207,12 @@ export default function InvoicesPage() {
                   <th className="px-5 py-3.5">Tiền Hàng / VAT</th>
                   <th className="px-5 py-3.5">Tổng Thanh Toán</th>
                   <th className="px-5 py-3.5">Kiểm Tra Hợp Lệ</th>
-                  <th className="px-5 py-3.5">Kế Toán Phê Duyệt</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredInvoices.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-5 py-10 text-center text-slate-400">
+                    <td colSpan={6} className="px-5 py-10 text-center text-slate-400">
                       Không tìm thấy chứng từ hóa đơn nào.
                     </td>
                   </tr>
@@ -325,47 +266,6 @@ export default function InvoicesPage() {
                                   {inv.guardrail_issues[0]}
                                 </div>
                               )}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-5 py-4 text-xs">
-                          {inv.approval_status === 'APPROVED_FOR_PAYMENT' ? (
-                            <div>
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 font-bold text-[11px]">
-                                <ShieldCheck className="w-3.5 h-3.5" /> Đã Duyệt Thanh Toán
-                              </span>
-                              {inv.approved_by && (
-                                <div className="text-[10px] text-slate-400 mt-1">{inv.approved_by}</div>
-                              )}
-                            </div>
-                          ) : inv.approval_status === 'REJECTED' ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 font-bold text-[11px]">
-                              <XCircle className="w-3.5 h-3.5" /> Đã Từ Chối
-                            </span>
-                          ) : (
-                            <div className="flex flex-col gap-1.5">
-                              <span className="text-[11px] font-semibold text-amber-700">⏳ Chờ Kế toán duyệt</span>
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  onClick={() => handleApproveInvoice(inv)}
-                                  disabled={busyInvoiceId === inv.id}
-                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                                    isOk
-                                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                      : 'bg-slate-200 hover:bg-rose-100 text-slate-600'
-                                  }`}
-                                  title={isOk ? 'Phê duyệt thanh toán hóa đơn này' : 'Bấm thử để thấy Backend Guardrail chặn duyệt hóa đơn lỗi'}
-                                >
-                                  Duyệt Chi
-                                </button>
-                                <button
-                                  onClick={() => handleRejectInvoice(inv)}
-                                  disabled={busyInvoiceId === inv.id}
-                                  className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold transition cursor-pointer"
-                                >
-                                  Từ Chối
-                                </button>
-                              </div>
                             </div>
                           )}
                         </td>

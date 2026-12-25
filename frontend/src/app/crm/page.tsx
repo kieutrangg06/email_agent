@@ -239,8 +239,8 @@ export default function CrmPage() {
           <button
             onClick={handleTriggerFollowup}
             disabled={isTriggeringFollowup}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs sm:text-sm font-bold transition shadow-md shadow-blue-200 disabled:opacity-50"
-            title="Tự động gửi email chăm sóc báo giá tới khách hàng (trangltk.24it@vku.udn.vn)"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white text-xs sm:text-sm font-bold transition shadow-md shadow-rose-200 disabled:opacity-50 cursor-pointer"
+            title="Tự động gửi email chăm sóc báo giá tới khách hàng"
           >
             <Clock className="w-4 h-4" />
             <span>{isTriggeringFollowup ? 'Đang gửi...' : 'Tự Động Chăm Sóc Báo Giá'}</span>

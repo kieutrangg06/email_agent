@@ -833,7 +833,7 @@ export default function CampaignsPage() {
       )}
 
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-blue-100 shadow-sm">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-rose-100 shadow-sm">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Quản Lý Mẫu Email &amp; Chiến Dịch</h1>
           <p className="text-sm text-slate-500 mt-1">
@@ -844,16 +844,16 @@ export default function CampaignsPage() {
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs sm:text-sm font-bold transition shadow-md shadow-blue-200 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white text-xs sm:text-sm font-bold transition shadow-md shadow-rose-200 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Tạo Template Email</span>
           </button>
           <button
             onClick={fetchAll}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs sm:text-sm font-medium transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 border border-rose-200 text-slate-700 text-xs sm:text-sm font-medium transition cursor-pointer"
           >
-            <RefreshCw className={`w-4 h-4 text-blue-500 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 text-rose-500 ${loading ? 'animate-spin' : ''}`} />
             <span>Làm Mới</span>
           </button>
         </div>
@@ -861,14 +861,14 @@ export default function CampaignsPage() {
 
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-blue-100/70 shadow-sm">
+        <div className="bg-white p-5 rounded-2xl border border-rose-100/70 shadow-sm">
           <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Kho Template Email</div>
           <div className="text-2xl font-black text-slate-900 mt-2">{templates.length}</div>
           <div className="text-xs text-slate-500 mt-1">
             {templates.filter((t) => t.is_default).length} mẫu mặc định theo mùa
           </div>
         </div>
-        <div className="bg-white p-5 rounded-2xl border border-emerald-100/70 shadow-sm">
+        <div className="bg-white p-5 rounded-2xl border border-rose-100/70 shadow-sm">
           <div className="text-xs font-semibold text-emerald-600 uppercase tracking-wider">Đã Được Admin Duyệt</div>
           <div className="text-2xl font-black text-emerald-600 mt-2">
             {approvedTemplates.length}{' '}
@@ -878,9 +878,9 @@ export default function CampaignsPage() {
           </div>
           <div className="text-xs text-slate-400 mt-1">Chỉ mẫu APPROVED mới được phát hành</div>
         </div>
-        <div className="bg-white p-5 rounded-2xl border border-indigo-100/70 shadow-sm">
-          <div className="text-xs font-semibold text-indigo-600 uppercase tracking-wider">Trường Cá Nhân Hóa</div>
-          <div className="text-2xl font-black text-indigo-700 mt-2">{dynamicFields.length}</div>
+        <div className="bg-white p-5 rounded-2xl border border-rose-100/70 shadow-sm">
+          <div className="text-xs font-semibold text-rose-600 uppercase tracking-wider">Trường Cá Nhân Hóa</div>
+          <div className="text-2xl font-black text-rose-700 mt-2">{dynamicFields.length}</div>
           <div className="text-xs text-slate-400 mt-1">Tự động điền tên, công ty, ngày sinh...</div>
         </div>
         <div className="bg-white p-5 rounded-2xl border border-rose-100/70 shadow-sm">
@@ -901,7 +901,7 @@ export default function CampaignsPage() {
           <button
             onClick={() => setActiveTab('templates')}
             className={`pb-3 font-semibold text-sm transition border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              activeTab === 'templates' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+              activeTab === 'templates' ? 'border-rose-600 text-rose-600' : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
             <Layers className="w-4 h-4" />
@@ -910,7 +910,7 @@ export default function CampaignsPage() {
           <button
             onClick={() => setActiveTab('fields')}
             className={`pb-3 font-semibold text-sm transition border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              activeTab === 'fields' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+              activeTab === 'fields' ? 'border-rose-600 text-rose-600' : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
             <Variable className="w-4 h-4" />
@@ -919,7 +919,7 @@ export default function CampaignsPage() {
           <button
             onClick={() => setActiveTab('campaigns')}
             className={`pb-3 font-semibold text-sm transition border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              activeTab === 'campaigns' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+              activeTab === 'campaigns' ? 'border-rose-600 text-rose-600' : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
             <Megaphone className="w-4 h-4" />
@@ -928,7 +928,7 @@ export default function CampaignsPage() {
           <button
             onClick={() => setActiveTab('logs')}
             className={`pb-3 font-semibold text-sm transition border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              activeTab === 'logs' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+              activeTab === 'logs' ? 'border-rose-600 text-rose-600' : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
             <ShieldCheck className="w-4 h-4" />
@@ -972,7 +972,7 @@ export default function CampaignsPage() {
                   key={st}
                   onClick={() => setStatusFilter(st)}
                   className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    statusFilter === st ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    statusFilter === st ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
                 >
                   {st === 'ALL'

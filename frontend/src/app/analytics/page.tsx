@@ -544,21 +544,21 @@ export default function AnalyticsPage() {
                   ? 'bg-white text-rose-600 shadow-xs'
                   : 'text-slate-500 hover:text-slate-700'
               }`}
-              title="Chạy Luồng 6 qua n8n Orchestrator (Gemini)"
+              title="Tạo báo cáo bằng AI Đám Mây"
             >
-              ✨ Gemini (n8n)
+              ✨ AI Đám Mây
             </button>
             <button
               type="button"
               onClick={() => setAiEngineMode('qwen_self_hosted')}
               className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
                 aiEngineMode === 'qwen_self_hosted'
-                  ? 'bg-white text-indigo-600 shadow-xs'
+                  ? 'bg-white text-rose-600 shadow-xs'
                   : 'text-slate-500 hover:text-slate-700'
               }`}
-              title="Chạy Luồng 6 trực tiếp bằng AI Local (Ollama / HF Qwen2.5)"
+              title="Tạo báo cáo bằng AI Nội Bộ"
             >
-              🧠 AI Local
+              🧠 AI Nội Bộ
             </button>
           </div>
 
@@ -566,8 +566,8 @@ export default function AnalyticsPage() {
             type="button"
             disabled={isSendingDigest}
             onClick={handleSendDailyDigest}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-xs sm:text-sm font-bold transition shadow-md shadow-indigo-200 cursor-pointer disabled:opacity-50"
-            title="Gửi email Báo Cáo Điều Hành 24H tổng kết tới Ban Giám Đốc (tranngo170770@gmail.com)"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white text-xs sm:text-sm font-bold transition shadow-md shadow-rose-200 cursor-pointer disabled:opacity-50"
+            title="Gửi email Báo Cáo Điều Hành 24H tổng kết tới Ban Giám Đốc"
           >
             <Send className="w-4 h-4" />
             <span>{isSendingDigest ? 'Đang gửi...' : 'Gửi Báo Cáo Điều Hành 24H'}</span>

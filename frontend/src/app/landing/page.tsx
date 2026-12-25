@@ -142,7 +142,7 @@ function LandingPageContent() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold mb-2">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold mb-2">
             <UserCheck className="w-3.5 h-3.5" />
             <span>Trang Đăng Ký &amp; Gửi Email Theo Mẫu</span>
           </div>
@@ -415,7 +415,7 @@ function LandingPageContent() {
                 type="button"
                 disabled={submitting || !selectedTplId}
                 onClick={() => handleSubmit(false)}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50 shadow-sm shadow-rose-200"
               >
                 <Send className="w-4 h-4" />
                 <span>{submitting ? 'Đang gửi...' : 'Xác Nhận & Gửi Email'}</span>
