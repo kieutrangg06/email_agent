@@ -112,13 +112,29 @@ export class CrmService {
       `INSERT INTO crm_customers (email, full_name, first_name, last_name, gender, dob, phone, company_name, lead_score, is_unsubscribed, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6::date, $7, $8, $9, $10, NOW())
        ON CONFLICT (email) DO UPDATE SET
-         full_name = EXCLUDED.full_name,
-         first_name = COALESCE(NULLIF(EXCLUDED.first_name, ''), crm_customers.first_name),
-         last_name = COALESCE(NULLIF(EXCLUDED.last_name, ''), crm_customers.last_name),
+         full_name = CASE
+           WHEN EXCLUDED.full_name IS NOT NULL AND EXCLUDED.full_name NOT IN ('', 'Khách hàng tiềm năng', 'Quý khách', 'Khách hàng')
+             THEN EXCLUDED.full_name
+           ELSE COALESCE(NULLIF(crm_customers.full_name, ''), EXCLUDED.full_name)
+         END,
+         first_name = CASE
+           WHEN EXCLUDED.full_name IS NOT NULL AND EXCLUDED.full_name NOT IN ('', 'Khách hàng tiềm năng', 'Quý khách', 'Khách hàng')
+             THEN COALESCE(NULLIF(EXCLUDED.first_name, ''), crm_customers.first_name)
+           ELSE crm_customers.first_name
+         END,
+         last_name = CASE
+           WHEN EXCLUDED.full_name IS NOT NULL AND EXCLUDED.full_name NOT IN ('', 'Khách hàng tiềm năng', 'Quý khách', 'Khách hàng')
+             THEN COALESCE(NULLIF(EXCLUDED.last_name, ''), crm_customers.last_name)
+           ELSE crm_customers.last_name
+         END,
          gender = COALESCE(NULLIF(EXCLUDED.gender, ''), crm_customers.gender),
          dob = COALESCE(EXCLUDED.dob, crm_customers.dob),
-         phone = COALESCE(EXCLUDED.phone, crm_customers.phone),
-         company_name = EXCLUDED.company_name,
+         phone = COALESCE(NULLIF(EXCLUDED.phone, ''), crm_customers.phone),
+         company_name = CASE
+           WHEN EXCLUDED.company_name IS NOT NULL AND EXCLUDED.company_name NOT IN ('', 'Doanh nghiệp đối tác', 'Quý doanh nghiệp')
+             THEN EXCLUDED.company_name
+           ELSE COALESCE(NULLIF(crm_customers.company_name, ''), EXCLUDED.company_name)
+         END,
          lead_score = GREATEST(EXCLUDED.lead_score, crm_customers.lead_score),
          is_unsubscribed = EXCLUDED.is_unsubscribed,
          updated_at = NOW()
