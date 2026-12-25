@@ -89,9 +89,9 @@ export default function InvoicesPage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-rose-100 shadow-sm">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Bóc Tách Hóa Đơn &amp; Kiểm Toán Đối Soát Số Học</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Kết Quả Đối Soát Hóa Đơn Tự Động</h1>
           <p className="text-sm text-slate-500 mt-1">
-            Nhận diện chứng từ tự động, kiểm tra tính đúng đắn số học: Tiền hàng + VAT = Tổng thanh toán.
+            Kế toán theo dõi kết quả đối soát hóa đơn tự động: kiểm tra Tiền hàng + VAT = Tổng thanh toán.
           </p>
         </div>
 

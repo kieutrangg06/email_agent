@@ -694,16 +694,6 @@ export default function TicketsPage() {
                 <option value="P3">P3 - Medium</option>
                 <option value="P4">P4 - Low</option>
               </select>
-
-              <select
-                value={triageStatusFilter}
-                onChange={(e) => setTriageStatusFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl bg-slate-50 border border-rose-100 text-xs font-semibold text-slate-700 focus:outline-none"
-              >
-                <option value="All">Trạng thái: Tất cả</option>
-                <option value="PENDING">PENDING (Chờ duyệt)</option>
-                <option value="PROCESSED">PROCESSED (Đã xử lý)</option>
-              </select>
             </div>
           </div>
 
@@ -719,14 +709,13 @@ export default function TicketsPage() {
                     <th className="py-3.5 px-3">Mức Độ</th>
                     <th className="py-3.5 px-3">Cảm Xúc AI</th>
                     <th className="py-3.5 px-4">Hạn SLA</th>
-                    <th className="py-3.5 px-3">Trạng Thái</th>
                     <th className="py-3.5 px-4 text-right">Thao Tác</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-rose-50">
                   {filteredTriage.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-12 text-center text-slate-400">
+                      <td colSpan={7} className="py-12 text-center text-slate-400">
                         {loading ? (
                           <div className="flex items-center justify-center gap-2">
                             <RefreshCw className="w-4 h-4 animate-spin text-rose-500" />
@@ -792,18 +781,6 @@ export default function TicketsPage() {
 
                         <td className="py-3.5 px-4 font-mono text-[11px] text-slate-500">
                           {formatSlaBadge(log.sla_deadline, log.priority, log.created_at)}
-                        </td>
-
-                        <td className="py-3.5 px-3">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              log.status === 'PROCESSED'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {log.status}
-                          </span>
                         </td>
 
                         <td className="py-3.5 px-4 text-right space-x-1" onClick={(e) => e.stopPropagation()}>
@@ -951,20 +928,24 @@ export default function TicketsPage() {
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : t.status === 'IN_PROGRESS'
                                 ? 'bg-sky-100 text-sky-800'
-                                : 'bg-purple-100 text-purple-800'
+                                : 'bg-amber-100 text-amber-800'
                             }`}
                           >
-                            {t.status}
+                            {t.status === 'RESOLVED'
+                              ? 'Đã Xử Lý'
+                              : t.status === 'IN_PROGRESS'
+                              ? 'Đang Xử Lý'
+                              : 'Đang Chờ'}
                           </span>
                         </td>
 
                         <td className="py-3.5 px-4 text-right space-x-1" onClick={(e) => e.stopPropagation()}>
-                          {t.status === 'OPEN' && (
+                          {t.status !== 'RESOLVED' && (
                             <button
                               onClick={() => handleResolveTicket(t.ticket_code)}
                               className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 font-semibold text-[11px] transition"
                             >
-                              Đóng Vé
+                              Hoàn Thành
                             </button>
                           )}
                           <button
