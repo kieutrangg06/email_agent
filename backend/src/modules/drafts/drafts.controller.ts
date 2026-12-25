@@ -61,6 +61,14 @@ export class DraftsController {
     return this.draftsService.resendApprovedReply(id);
   }
 
+  @Post('drafts/:id/rewrite')
+  async rewriteDraftWithAi(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body?: { ai_engine?: 'gemini_n8n' | 'qwen_self_hosted' },
+  ) {
+    return this.draftsService.rewriteDraftWithAi(id, body?.ai_engine || 'gemini_n8n');
+  }
+
   // 3. Multi-Turn Simulation for Teacher's Scenario
   @Post('drafts/simulate-multi-turn')
   async simulateMultiTurn(@Body() body: any) {

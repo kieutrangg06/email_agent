@@ -218,9 +218,9 @@ export default function CrmPage() {
                   ? 'bg-white text-rose-600 shadow-xs'
                   : 'text-slate-500 hover:text-slate-700'
               }`}
-              title="Gửi theo Mẫu Email chuẩn đã được Quản trị viên phê duyệt"
+              title="Chạy quy trình chăm sóc báo giá qua n8n + Gemini"
             >
-              ✨ Mẫu Chuẩn Hóa
+              ✨ Gemini (n8n)
             </button>
             <button
               type="button"
@@ -230,9 +230,9 @@ export default function CrmPage() {
                   ? 'bg-white text-indigo-600 shadow-xs'
                   : 'text-slate-500 hover:text-slate-700'
               }`}
-              title="Gửi bằng Trợ lý AI Nội Bộ"
+              title="Chạy quy trình chăm sóc báo giá bằng AI Local (Ollama)"
             >
-              🧠 AI Nội Bộ
+              🧠 AI Local
             </button>
           </div>
 

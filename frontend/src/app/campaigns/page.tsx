@@ -919,9 +919,9 @@ export default function CampaignsPage() {
                   ? 'bg-white text-rose-600 shadow-xs'
                   : 'text-slate-500 hover:text-slate-700'
               }`}
-              title="Dùng Google Gemini Cloud (gọi trực tiếp từ Backend)"
+              title="Dùng Google Gemini (gọi trực tiếp từ Backend)"
             >
-              ✨ Gemini Cloud
+              ✨ Gemini
             </button>
             <button
               type="button"

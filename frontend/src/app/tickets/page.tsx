@@ -1407,9 +1407,9 @@ export default function TicketsPage() {
                         : 'bg-white/70 border-slate-200 text-slate-600 hover:border-rose-200'
                     }`}
                   >
-                    <div className="text-xs">✨ AI Đám Mây (Gemini)</div>
+                    <div className="text-xs">✨ Gemini (n8n)</div>
                     <div className="text-[10px] font-normal opacity-80">
-                      Xử lý tự động nhanh với độ chính xác cao
+                      Xử lý qua 9 luồng n8n + Gemini Cloud
                     </div>
                   </button>
                   <button
@@ -1421,8 +1421,8 @@ export default function TicketsPage() {
                         : 'bg-white/70 border-slate-200 text-slate-600 hover:border-indigo-200'
                     }`}
                   >
-                    <div className="text-xs">🧠 AI Nội Bộ (Qwen2.5)</div>
-                    <div className="text-[10px] font-normal opacity-80">Xử lý bảo mật trực tiếp trên máy chủ nội bộ</div>
+                    <div className="text-xs">🧠 AI Local</div>
+                    <div className="text-[10px] font-normal opacity-80">Xử lý nội bộ bằng Ollama (qwen2.5:1.5b)</div>
                   </button>
                 </div>
               </div>

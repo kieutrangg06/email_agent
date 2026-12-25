@@ -1131,6 +1131,14 @@ Chỉ trả về JSON: {"safe": boolean, "issues": ["lý do ngắn bằng tiến
     }
   }
 
+  public async callAiJson(
+    systemPrompt: string,
+    userPrompt: string,
+    preferredEngine?: 'gemini_n8n' | 'qwen_self_hosted',
+  ): Promise<{ data: Record<string, any> | null; engine: string }> {
+    return this.callMarketingLlmJson(systemPrompt, userPrompt, preferredEngine);
+  }
+
   private async callMarketingLlmJson(
     systemPrompt: string,
     userPrompt: string,
