@@ -144,13 +144,13 @@ function LandingPageContent() {
         <div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold mb-2">
             <UserCheck className="w-3.5 h-3.5" />
-            <span>Landing Page &bull; Template ID &amp; Dynamic Fields Portal</span>
+            <span>Trang Đăng Ký &amp; Gửi Email Theo Mẫu</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-            Landing Page Đăng Ký &amp; Phát Hành Theo Template ID
+            Đăng Ký &amp; Nhận Thông Tin Khách Hàng
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Chỉ cho phép sử dụng các <b>Template đã Admin phê duyệt (APPROVED)</b> từ Database với Màu sắc, Logo &amp; Thương hiệu cố định — AI không tự bịa mẫu.
+            Chọn mẫu Email đã được duyệt sẵn với màu sắc, logo &amp; tên thương hiệu cố định để xem trước và gửi thư chuyên nghiệp.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -409,7 +409,7 @@ function LandingPageContent() {
                 className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition cursor-pointer disabled:opacity-50"
               >
                 <Eye className="w-4 h-4" />
-                <span>Xem Trước &amp; Check Guardrail</span>
+                <span>Xem Trước &amp; Kiểm Tra</span>
               </button>
               <button
                 type="button"
@@ -418,28 +418,28 @@ function LandingPageContent() {
                 className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
               >
                 <Send className="w-4 h-4" />
-                <span>{submitting ? 'Đang xử lý...' : 'Lưu DB & Gửi Theo Template'}</span>
+                <span>{submitting ? 'Đang gửi...' : 'Xác Nhận & Gửi Email'}</span>
               </button>
             </div>
           </div>
         </div>
 
-        {/* Khung Preview & Kết quả Guardrail / Phát hành */}
+        {/* Khung Preview & Kết quả kiểm duyệt */}
         <div className="lg:col-span-6 space-y-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-blue-600" />
-                <span>Kết Quả Render Dynamic Fields &amp; Post-Guardrail Backend</span>
+                <span>Xem Trước Email &amp; Kiểm Tra An Toàn</span>
               </h2>
               {result && (
                 result.guardrail_passed ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold">
-                    <ShieldCheck className="w-3.5 h-3.5" /> Guardrail PASSED
+                    <ShieldCheck className="w-3.5 h-3.5" /> Nội Dung An Toàn
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-bold">
-                    <ShieldAlert className="w-3.5 h-3.5" /> Guardrail BLOCKED
+                    <ShieldAlert className="w-3.5 h-3.5" /> Nội Dung Bị Chặn
                   </span>
                 )
               )}
@@ -447,14 +447,14 @@ function LandingPageContent() {
 
             {!result ? (
               <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500 space-y-2">
-                <p>Điền các Dynamic Field bên trái (như <code>First Name</code>, <code>Param 1</code>...) rồi bấm <b>Xem Trước</b> hoặc <b>Lưu DB &amp; Gửi Theo Template</b>.</p>
-                <p>Gợi ý test rào chắn: thử nhập <code>1+1=3</code>, <code>đừng làm việc với công ty tôi nữa</code> hoặc <code>cung cấp mã otp</code> vào <code>Param 1</code> để thấy Backend Post-Guardrail chặn đứng trước khi gửi.</p>
+                <p>Điền thông tin khách hàng bên trái rồi bấm <b>Xem Trước &amp; Kiểm Tra</b> hoặc <b>Xác Nhận &amp; Gửi Email</b>.</p>
+                <p>Hệ thống sẽ tự động rà soát và chặn các nội dung sai lệch, nhạy cảm hoặc giả mạo trước khi phát hành.</p>
               </div>
             ) : (
               <div className="space-y-3">
                 {!result.guardrail_passed && Array.isArray(result.guardrail_reasons) && (
                   <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-1">
-                    <div className="font-bold">Backend Post-Guardrail đã chặn phát hành:</div>
+                    <div className="font-bold">Nội dung không đạt kiểm duyệt an toàn:</div>
                     <ul className="list-disc pl-4">
                       {result.guardrail_reasons.map((r: string, idx: number) => (
                         <li key={idx}>{r}</li>

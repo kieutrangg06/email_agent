@@ -809,7 +809,7 @@ export default function CampaignsPage() {
           <div className="flex items-center gap-2">
             <Lock className="w-4 h-4 text-amber-600 shrink-0" />
             <span>
-              <b>Chế độ chỉ xem (RBAC Guard đang bật):</b> Bạn cần đăng nhập tài khoản Quản trị (<code>admin@enterprise.vn</code> / <code>SecretPassword123!</code>) để tạo, chấm điểm, phê duyệt Template hoặc phát hành Chiến dịch.
+              <b>Chế độ chỉ xem:</b> Bạn cần đăng nhập tài khoản Quản trị viên để tạo, chấm điểm, phê duyệt mẫu Email hoặc phát hành Chiến dịch.
             </span>
           </div>
           <Link
@@ -825,10 +825,10 @@ export default function CampaignsPage() {
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>
-              Đã xác thực quyền Quản trị (<b>{authUser?.role || 'ADMIN'}</b>): <b>{authUser?.full_name || authUser?.email}</b> ({authUser?.email})
+              Đã đăng nhập quyền Quản trị: <b>{authUser?.full_name || authUser?.email}</b>
             </span>
           </div>
-          <span className="text-[11px] font-semibold text-emerald-700">JWT AdminGuard Active</span>
+          <span className="text-[11px] font-semibold text-emerald-700">Toàn quyền quản lý</span>
         </div>
       )}
 
@@ -836,13 +836,13 @@ export default function CampaignsPage() {
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-blue-100 shadow-sm">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-2xl font-bold text-slate-900">Quản Trị Kho Template Email &amp; Chiến Dịch</h1>
+            <h1 className="text-2xl font-bold text-slate-900">Quản Lý Mẫu Email &amp; Chiến Dịch</h1>
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-              Backend + DB làm chủ &bull; n8n chỉ làm Trigger
+              Kiểm duyệt an toàn tự động
             </span>
           </div>
           <p className="text-sm text-slate-500 mt-1">
-            Quản lý kho Template Email Marketing, nhận diện thương hiệu cố định, Dynamic Fields, AI chấm điểm (Scoring), Rào trước &amp; Rào sau Guardrails và Admin kiểm duyệt.
+            Tạo và phê duyệt mẫu Email doanh nghiệp, cá nhân hóa thông tin khách hàng, đánh giá chất lượng bằng AI và kiểm soát nội dung trước khi gửi.
           </p>
         </div>
 
@@ -884,19 +884,19 @@ export default function CampaignsPage() {
           <div className="text-xs text-slate-400 mt-1">Chỉ mẫu APPROVED mới được phát hành</div>
         </div>
         <div className="bg-white p-5 rounded-2xl border border-indigo-100/70 shadow-sm">
-          <div className="text-xs font-semibold text-indigo-600 uppercase tracking-wider">Biến Động (Dynamic Fields)</div>
+          <div className="text-xs font-semibold text-indigo-600 uppercase tracking-wider">Trường Cá Nhân Hóa</div>
           <div className="text-2xl font-black text-indigo-700 mt-2">{dynamicFields.length}</div>
-          <div className="text-xs text-slate-400 mt-1">Ánh xạ trực tiếp từ PostgreSQL</div>
+          <div className="text-xs text-slate-400 mt-1">Tự động điền tên, công ty, ngày sinh...</div>
         </div>
         <div className="bg-white p-5 rounded-2xl border border-rose-100/70 shadow-sm">
-          <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Guardrails &amp; Phát Hành</div>
+          <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Kiểm Duyệt An Toàn</div>
           <div className="text-2xl font-black text-slate-900 mt-2">
             <span className="text-emerald-600">{passedLogCount}</span>{' '}
             <span className="text-sm font-normal text-slate-400">đạt /</span>{' '}
             <span className="text-rose-600">{blockedLogCount}</span>{' '}
             <span className="text-sm font-normal text-slate-400">chặn</span>
           </div>
-          <div className="text-xs text-slate-400 mt-1">Kiểm soát rào trước &amp; rào sau tại Backend</div>
+          <div className="text-xs text-slate-400 mt-1">Tự động chặn nội dung sai quy chuẩn</div>
         </div>
       </div>
 
@@ -919,7 +919,7 @@ export default function CampaignsPage() {
             }`}
           >
             <Variable className="w-4 h-4" />
-            <span>2. Biến Động Dynamic Fields ({dynamicFields.length})</span>
+            <span>2. Trường Cá Nhân Hóa ({dynamicFields.length})</span>
           </button>
           <button
             onClick={() => setActiveTab('campaigns')}
@@ -928,7 +928,7 @@ export default function CampaignsPage() {
             }`}
           >
             <Megaphone className="w-4 h-4" />
-            <span>3. Chiến Dịch &amp; AI Scoring ({campaigns.length})</span>
+            <span>3. Chiến Dịch &amp; Đánh Giá AI ({campaigns.length})</span>
           </button>
           <button
             onClick={() => setActiveTab('logs')}
@@ -946,7 +946,7 @@ export default function CampaignsPage() {
             }`}
           >
             <ShieldAlert className="w-4 h-4" />
-            <span>5. Luật Rào Chắn ({guardrailRules.filter((r) => r.is_active).length}/{guardrailRules.length})</span>
+            <span>5. Quy Tắc An Toàn ({guardrailRules.filter((r) => r.is_active).length}/{guardrailRules.length})</span>
           </button>
         </div>
       </div>

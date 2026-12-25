@@ -251,8 +251,8 @@ export function Navbar() {
               <Cpu className="w-3.5 h-3.5" />
               <span>
                 {aiStatus.local_ollama_available
-                  ? `AI Local: ${aiStatus.default_local_model}`
-                  : 'AI: Gemini Cloud'}
+                  ? 'AI Nội Bộ: Sẵn Sàng'
+                  : 'AI Đám Mây: Sẵn Sàng'}
               </span>
             </div>
           )}

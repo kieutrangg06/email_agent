@@ -92,7 +92,7 @@ export default function CrmPage() {
       });
       if (res.ok) {
         setEditingCustomer(null);
-        showToast('Đã cập nhật hồ sơ Dynamic Fields của khách hàng vào PostgreSQL!');
+        showToast('Đã cập nhật thông tin khách hàng!');
         await fetchData();
       } else {
         showToast('Không thể cập nhật thông tin khách hàng.');
@@ -121,7 +121,7 @@ export default function CrmPage() {
         const viaLabel =
           data.engine === 'qwen_self_hosted'
             ? `AI Local (${data.model || 'Qwen2.5'})`
-            : 'Template DB đã duyệt + Guardrails (n8n Trigger ➔ Backend)';
+            : 'Mẫu Email Chuẩn Hóa (Đã Kiểm Duyệt)';
         showToast(`⏰ Đã kích hoạt chăm sóc báo giá qua ${viaLabel} thành công!`);
         await fetchData();
         setTimeout(() => { fetchData(); }, 2500);
@@ -218,9 +218,9 @@ export default function CrmPage() {
                   ? 'bg-white text-rose-600 shadow-xs'
                   : 'text-slate-500 hover:text-slate-700'
               }`}
-              title="Chạy Luồng 8 qua n8n Trigger ➔ Backend (Template DB đã duyệt + Dynamic Fields + Guardrails)"
+              title="Gửi theo Mẫu Email chuẩn đã được Quản trị viên phê duyệt"
             >
-              🛡️ DB Template (n8n)
+              ✨ Mẫu Chuẩn Hóa
             </button>
             <button
               type="button"
@@ -230,9 +230,9 @@ export default function CrmPage() {
                   ? 'bg-white text-indigo-600 shadow-xs'
                   : 'text-slate-500 hover:text-slate-700'
               }`}
-              title="Chạy Luồng 8 trực tiếp bằng AI Local (Ollama / HF Qwen2.5)"
+              title="Gửi bằng Trợ lý AI Nội Bộ"
             >
-              🧠 AI Local
+              🧠 AI Nội Bộ
             </button>
           </div>
 
@@ -488,7 +488,7 @@ export default function CrmPage() {
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <div>
-                <h3 className="font-bold text-slate-900 text-base">Cập Nhật Hồ Sơ Dynamic Fields</h3>
+                <h3 className="font-bold text-slate-900 text-base">Cập Nhật Thông Tin Khách Hàng</h3>
                 <p className="text-xs text-slate-500">{editingCustomer.email}</p>
               </div>
               <button onClick={() => setEditingCustomer(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">

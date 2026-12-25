@@ -170,7 +170,7 @@ export default function InvoicesPage() {
         <div className="bg-white p-5 rounded-2xl border border-rose-100/60 shadow-sm">
           <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Tổng Số Chứng Từ OCR</div>
           <div className="text-2xl font-black text-slate-900 mt-2">{invoices.length}</div>
-          <div className="text-xs text-slate-400 mt-1">Đã bóc tách qua n8n Vision AI</div>
+          <div className="text-xs text-slate-400 mt-1">Đã đọc tự động bằng AI</div>
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-rose-100/60 shadow-sm">
@@ -264,7 +264,7 @@ export default function InvoicesPage() {
                   <th className="px-5 py-3.5">Khách Hàng Nhận</th>
                   <th className="px-5 py-3.5">Tiền Hàng / VAT</th>
                   <th className="px-5 py-3.5">Tổng Thanh Toán</th>
-                  <th className="px-5 py-3.5">Guardrail &amp; Kiểm Toán</th>
+                  <th className="px-5 py-3.5">Kiểm Tra Hợp Lệ</th>
                   <th className="px-5 py-3.5">Kế Toán Phê Duyệt</th>
                 </tr>
               </thead>
@@ -313,12 +313,12 @@ export default function InvoicesPage() {
                         <td className="px-5 py-4">
                           {isOk ? (
                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                              <CheckCircle2 className="w-3.5 h-3.5" /> Đạt Guardrail (Khớp 100%)
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Hợp Lệ (Khớp 100%)
                             </span>
                           ) : (
                             <div className="space-y-1">
                               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                                <XCircle className="w-3.5 h-3.5" /> Chặn Guardrail
+                                <XCircle className="w-3.5 h-3.5" /> Cảnh Báo Sai Lệch
                               </span>
                               {inv.guardrail_issues && inv.guardrail_issues.length > 0 && (
                                 <div className="text-[11px] text-rose-600 max-w-xs leading-snug">

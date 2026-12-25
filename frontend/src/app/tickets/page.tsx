@@ -444,7 +444,7 @@ export default function TicketsPage() {
             : data?.fallback_from_n8n
             ? `⚡ Gemini n8n đang nghẽn (503) ➜ Tự động chuyển sang [${data?.model || 'Qwen2.5'}]: [${cat} | ${pri}] (${qwenParts.join(', ') || 'Đã xử lý'})!`
             : usedN8n
-            ? `🚀 Đã xử lý qua ${data?.orchestrator || n8nHostLabel}! Đang thực thi 9 luồng DAG!`
+            ? `🚀 Đã tiếp nhận & đang phân tích tự động!`
             : `🤖 AI Phân Loại: [${cat}] & Ưu Tiên: [${pri}] ➜ Đã phát email thật đến các hòm thư!`,
           'success'
         );
@@ -542,10 +542,10 @@ export default function TicketsPage() {
               }
             }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs sm:text-sm font-bold transition shadow-xs"
-            title="Kiểm thử mô hình AI Local (Ollama) chạy hoàn toàn trên máy chủ nội bộ"
+            title="Kiểm thử Trợ lý AI chạy bảo mật hoàn toàn trên máy chủ nội bộ"
           >
             <Cpu className="w-4 h-4" />
-            <span>AI Local (Ollama)</span>
+            <span>Trợ Lý AI Nội Bộ</span>
           </button>
 
           <button
@@ -1448,9 +1448,9 @@ export default function TicketsPage() {
                         : 'bg-white/70 border-slate-200 text-slate-600 hover:border-rose-200'
                     }`}
                   >
-                    <div className="text-xs">✨ Gemini Cloud (n8n 9 Luồng)</div>
+                    <div className="text-xs">✨ AI Đám Mây (Gemini)</div>
                     <div className="text-[10px] font-normal opacity-80">
-                      Mặc định: {n8nHostLabel} + Gemini API
+                      Xử lý tự động nhanh với độ chính xác cao
                     </div>
                   </button>
                   <button
@@ -1462,8 +1462,8 @@ export default function TicketsPage() {
                         : 'bg-white/70 border-slate-200 text-slate-600 hover:border-indigo-200'
                     }`}
                   >
-                    <div className="text-xs">🧠 Qwen2.5 Self-Hosted (Ollama VPS / Local)</div>
-                    <div className="text-[10px] font-normal opacity-80">Chạy toàn luồng bằng AI nguồn mở tự host</div>
+                    <div className="text-xs">🧠 AI Nội Bộ (Qwen2.5)</div>
+                    <div className="text-[10px] font-normal opacity-80">Xử lý bảo mật trực tiếp trên máy chủ nội bộ</div>
                   </button>
                 </div>
               </div>
@@ -1611,7 +1611,7 @@ export default function TicketsPage() {
                 </div>
                 <div>
                   <h3 className="font-extrabold text-slate-900 text-base">
-                    AI Local Engine (Ollama Offline LLM)
+                    Trợ Lý AI Bảo Mật Nội Bộ
                   </h3>
                   <p className="text-xs text-slate-500">
                     Chạy mô hình AI cục bộ trên máy trạm / VPS, kết hợp tri thức RAG nội bộ
