@@ -42,7 +42,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  sender_email: $('1. Sales Intent Ingest Trigger').first().json.sender_email,\n  sender_name: $('1. Sales Intent Ingest Trigger').first().json.sender_name,\n  subject: $('1. Sales Intent Ingest Trigger').first().json.subject,\n  body: $('1. Sales Intent Ingest Trigger').first().json.body\n}) }}",
+        "jsonBody": "={{ (() => { const t = $('1. Sales Intent Ingest Trigger').first().json || {}; const s = (t.body && typeof t.body === 'object') ? t.body : t; return JSON.stringify({ sender_email: s.sender_email || '', sender_name: s.sender_name || '', subject: s.subject || '', body: s.body || s.clean_body || '' }); })() }}",
         "options": {}
       },
       "onError": "continueRegularOutput"
