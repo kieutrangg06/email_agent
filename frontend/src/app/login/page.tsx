@@ -85,20 +85,44 @@ export default function LoginPage() {
     }
   };
 
-  const handleDemoMode = () => {
-    const demoToken = `demo_jwt_token_${Date.now()}`;
-    localStorage.setItem('auth_token', demoToken);
-    localStorage.setItem('token', demoToken);
-    localStorage.setItem(
-      'user',
-      JSON.stringify({
-        email: 'admin.enterprise@support.vn',
-        name: 'Quản Trị Viên (Demo)',
-        role: 'SUPER_ADMIN',
-      })
-    );
-    window.dispatchEvent(new Event('auth-changed'));
-    router.push('/tickets');
+  const handleDemoMode = async () => {
+    setError('');
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'admin@enterprise.vn',
+          password: 'SecretPassword123!',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.token || String(data.token).split('.').length !== 3) {
+        throw new Error(data?.message || 'Không thể lấy JWT token Quản trị từ Backend.');
+      }
+      localStorage.setItem('auth_token', data.token);
+      localStorage.setItem('token', data.token);
+      localStorage.setItem(
+        'user',
+        JSON.stringify(
+          data.user || {
+            email: 'admin@enterprise.vn',
+            name: 'Quản trị viên Hệ thống',
+            role: 'ADMIN',
+          }
+        )
+      );
+      window.dispatchEvent(new Event('auth-changed'));
+      setSuccess(true);
+      setTimeout(() => {
+        router.push('/campaigns');
+      }, 300);
+    } catch (err: any) {
+      setError(err?.message || 'Đăng nhập Demo thất bại. Vui lòng thử lại.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const fillQuickCredentials = (demoEmail: string, demoPass: string) => {
@@ -254,7 +278,7 @@ export default function LoginPage() {
             <div className="grid grid-cols-2 gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => fillQuickCredentials('admin@enterprise.vn', 'password123')}
+                onClick={() => fillQuickCredentials('admin@enterprise.vn', 'SecretPassword123!')}
                 className="text-left p-1.5 rounded-lg bg-white border border-slate-200 hover:border-rose-300 hover:bg-rose-50/40 text-[11px] transition"
               >
                 <div className="font-medium text-slate-700">Quản Trị Viên</div>

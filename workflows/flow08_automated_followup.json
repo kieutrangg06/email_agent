@@ -62,7 +62,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ campaign_id: $json.body?.campaign_id || $json.campaign_id || undefined, campaign_type: $json.body?.campaign_type || $json.campaign_type || 'FOLLOW_UP' }) }}",
+        "jsonBody": "={{ JSON.stringify({ campaign_id: $json.body?.campaign_id || $json.campaign_id || undefined, campaign_type: $json.body?.campaign_type || $json.campaign_type || 'FOLLOW_UP', target_email: $json.body?.target_email || $json.target_email || undefined }) }}",
         "options": {}
       }
     },

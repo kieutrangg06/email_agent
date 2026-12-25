@@ -232,23 +232,39 @@ export default function CampaignsPage() {
     if (typeof window === 'undefined') return;
     const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
     const userStr = localStorage.getItem('user');
-    if (token && userStr) {
+    if (token && token.split('.').length === 3 && userStr) {
       try {
         setAuthUser(JSON.parse(userStr));
       } catch {
         setAuthUser({ email: 'admin@enterprise.vn', role: 'ADMIN' });
       }
-    } else if (token) {
+    } else if (token && token.split('.').length === 3) {
       setAuthUser({ email: 'admin@enterprise.vn', role: 'ADMIN' });
     } else {
+      if (token) {
+        localStorage.removeItem('auth_token');
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+      }
       setAuthUser(null);
     }
   };
 
   const handleApiError = async (res: Response, fallbackMsg: string) => {
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401 || res.status === 403) {
-      showToast(data.message || 'Thao tác này yêu cầu đăng nhập tài khoản Quản trị (ADMIN/MANAGER) tại /login!');
+    if (res.status === 401) {
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('auth_token');
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        window.dispatchEvent(new Event('auth-changed'));
+      }
+      setAuthUser(null);
+      showToast(data.message || 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng bấm Đăng Nhập Admin tại /login!');
+      return;
+    }
+    if (res.status === 403) {
+      showToast(data.message || 'Thao tác này yêu cầu tài khoản Quản trị (ADMIN/MANAGER) tại /login!');
       return;
     }
     showToast(data.message || fallbackMsg);

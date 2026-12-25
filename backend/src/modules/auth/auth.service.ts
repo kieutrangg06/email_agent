@@ -66,7 +66,7 @@ function verifyJwt(token: string, secret: string): JwtPayload {
   }
   const [headerB64, payloadB64, sigB64] = parts;
   const expectedSig = crypto.createHmac('sha256', secret).update(`${headerB64}.${payloadB64}`).digest('base64url');
-  if (!crypto.timingSafeEqual(Buffer.from(sigB64), Buffer.from(expectedSig))) {
+  if (sigB64.length !== expectedSig.length || !crypto.timingSafeEqual(Buffer.from(sigB64), Buffer.from(expectedSig))) {
     throw new UnauthorizedException('Chữ ký JWT không hợp lệ');
   }
   const payloadJson = Buffer.from(payloadB64, 'base64url').toString('utf8');

@@ -1704,7 +1704,7 @@ Tệp đối tượng nhận: ${segment} (${audienceLabel})`,
     if (seg === 'VIP_80') {
       sql += ` WHERE c.lead_score >= 80`;
     } else if (seg === 'QUOTED') {
-      sql += ` WHERE EXISTS (SELECT 1 FROM crm_deals d WHERE d.customer_id = c.id AND d.stage IN ('QUOTED', 'NEW_INQUIRY'))`;
+      sql += ` WHERE EXISTS (SELECT 1 FROM crm_deals d WHERE d.customer_id = c.id AND d.stage IN ('QUOTED', 'NEW_INQUIRY', 'COLD_LEAD', 'PROPOSAL'))`;
     } else if (seg === 'NEW_INQUIRY') {
       sql += ` WHERE EXISTS (SELECT 1 FROM crm_deals d WHERE d.customer_id = c.id AND d.stage = 'NEW_INQUIRY')`;
     } else if (seg === 'GENDER_MALE') {
@@ -2075,7 +2075,7 @@ Thống kê đối tượng thực tế từ DB: Tổng ${audience.length} ngư�
   }
 
   // CỔNG NHẬN TRIGGER DUY NHẤT TỪ N8N (n8n CHỈ LÀM TRIGGER, BACKEND LÀM CHỦ 100% LOGIC!)
-  async handleN8nTrigger(payload?: { campaign_id?: number; campaign_type?: string }) {
+  async handleN8nTrigger(payload?: { campaign_id?: number; campaign_type?: string; target_email?: string }) {
     await this.ensureSchemaAndSeed();
     let targetCampaignId = payload?.campaign_id ? Number(payload.campaign_id) : null;
 
@@ -2110,7 +2110,54 @@ Thống kê đối tượng thực tế từ DB: Tổng ${audience.length} ngư�
       );
     }
 
-    return this.executeCampaign(targetCampaignId, 'N8N_TRIGGER');
+    const execResult = await this.executeCampaign(targetCampaignId, 'N8N_TRIGGER');
+    if (execResult.total_recipients === 0 && payload?.target_email && String(payload.target_email).includes('@')) {
+      const fallbackEmail = String(payload.target_email).trim().toLowerCase();
+      const tpl = await this.getDefaultApprovedTemplate(payload?.campaign_type || 'FOLLOW_UP');
+      if (tpl) {
+        const fieldDefs = await this.getDynamicFields();
+        const campRes = await this.db.query(`SELECT * FROM marketing_campaigns WHERE id = $1 LIMIT 1;`, [targetCampaignId]);
+        const camp = campRes.rows[0] || { id: targetCampaignId, campaign_type: 'FOLLOW_UP', param1_value: 'Ưu đãi triển khai miễn phí 10%', param2_value: '31/12/2026' };
+        const custObj = { full_name: 'Quý Khách Hàng', email: fallbackEmail, company_name: 'Doanh nghiệp đối tác', gender: 'Anh/Chị' };
+        const ctx = await this.buildCustomerContextMap(custObj, null, camp, fieldDefs);
+        const renderedSubject = this.renderString(tpl.subject_template, ctx);
+        const renderedBody = this.renderString(tpl.body_template, ctx);
+        const postGuard = await this.runPostGuardrail({
+          templateStatus: tpl.status,
+          channel: 'EMAIL',
+          recipientContact: fallbackEmail,
+          isUnsubscribed: false,
+          renderedSubject,
+          renderedBody,
+        });
+        if (postGuard.passed) {
+          const htmlEmail = this.renderTemplateHtml({
+            tpl,
+            campaignType: camp.campaign_type,
+            renderedSubject,
+            renderedBody,
+            triggeredBy: 'N8N_TRIGGER',
+          });
+          const mailRes = await this.mailService
+            .sendMail(fallbackEmail, renderedSubject, htmlEmail, tpl.company_name || 'VKU Enterprise Marketing')
+            .catch(() => null);
+          const deliveryStatus = mailRes ? 'SENT' : 'FAILED';
+          await this.db.query(
+            `INSERT INTO campaign_dispatch_logs (
+               campaign_id, template_id, customer_id, customer_name, recipient_contact,
+               channel, rendered_subject, rendered_body, guardrail_status, guardrail_reason,
+               delivery_status, triggered_by
+             ) VALUES ($1,$2,NULL,$3,$4,'EMAIL',$5,$6,'PASSED','Đạt Pre-Guardrail & Post-Guardrail (Direct Target)',$7,'N8N_TRIGGER');`,
+            [camp.id, tpl.id, custObj.full_name, fallbackEmail, renderedSubject, renderedBody, deliveryStatus],
+          );
+          if (deliveryStatus === 'SENT') {
+            execResult.total_recipients = 1;
+            execResult.sent_count = 1;
+          }
+        }
+      }
+    }
+    return execResult;
   }
 
   async getDispatchLogs(limit = 50) {
@@ -2128,7 +2175,7 @@ Thống kê đối tượng thực tế từ DB: Tổng ${audience.length} ngư�
   }
 
   // Trigger qua n8n Webhook từ Backend (Frontend -> Backend -> n8n Trigger -> Backend Execute)
-  async dispatchViaN8nTrigger(campaignId?: number) {
+  async dispatchViaN8nTrigger(campaignId?: number, targetEmail?: string) {
     const n8nBaseUrl =
       process.env.N8N_BASE_URL ||
       (process.env.DATABASE_URL?.includes('supabase') ? 'https://n8n.kieutrang.me' : 'http://localhost:5678');
@@ -2140,6 +2187,7 @@ Thống kê đối tượng thực tế từ DB: Tổng ${audience.length} ngư�
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           campaign_id: campaignId || null,
+          target_email: targetEmail || null,
           requested_from: 'backend_admin',
           timestamp: new Date().toISOString(),
         }),
@@ -2152,7 +2200,7 @@ Thống kê đối tượng thực tế từ DB: Tổng ${audience.length} ngư�
 
     // Nếu n8n chưa bật hoặc timeout, Backend vẫn thực thi trực tiếp để đảm bảo tính sẵn sàng
     if (!n8nTriggered) {
-      const execRes = await this.handleN8nTrigger({ campaign_id: campaignId });
+      const execRes = await this.handleN8nTrigger({ campaign_id: campaignId, target_email: targetEmail });
       return {
         ...execRes,
         n8n_trigger_reached: false,

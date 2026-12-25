@@ -318,7 +318,7 @@ export class AppController {
     }
 
     // Luồng chuẩn mới: Frontend -> Backend -> n8n Trigger -> Backend (Lấy Template đã APPROVED từ DB + Dynamic Fields + Guardrails)
-    const dispatchRes: any = await this.marketingService.dispatchViaN8nTrigger();
+    const dispatchRes: any = await this.marketingService.dispatchViaN8nTrigger(undefined, body?.email);
     return {
       success: true,
       service: 'Tự Động Chăm Sóc Báo Giá (Template DB Đã Duyệt + Guardrails)',

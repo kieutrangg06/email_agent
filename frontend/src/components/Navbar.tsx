@@ -44,12 +44,12 @@ export function Navbar() {
     if (typeof window === 'undefined') return;
     const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
     const userStr = localStorage.getItem('user');
-    if (token) {
+    if (token && token.split('.').length === 3) {
       setIsLoggedIn(true);
       if (userStr) {
         try {
           const parsed = JSON.parse(userStr);
-          setUserName(parsed.name || parsed.email?.split('@')[0] || 'User');
+          setUserName(parsed.full_name || parsed.name || parsed.email?.split('@')[0] || 'User');
         } catch {
           setUserName('Admin');
         }
@@ -57,6 +57,11 @@ export function Navbar() {
         setUserName('Admin');
       }
     } else {
+      if (token) {
+        localStorage.removeItem('auth_token');
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+      }
       setIsLoggedIn(false);
       setUserName('');
     }
