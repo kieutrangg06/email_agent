@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { API_BASE_URL } from '../../lib/api';
-import { FileText, ShieldCheck, AlertCircle, RefreshCw, CheckCircle2, XCircle, Search, Plus, X, Send, Paperclip, UploadCloud } from 'lucide-react';
+import { FileText, ShieldCheck, AlertCircle, RefreshCw, CheckCircle2, XCircle, Search } from 'lucide-react';
 
 interface Invoice {
   id: number;
@@ -29,34 +29,19 @@ interface Invoice {
   created_at: string;
 }
 
-interface AuditLog {
-  id: number;
-  event_type: string;
-  workflow_id: string;
-  description: string;
-  created_at: string;
-}
-
 export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'invoices' | 'logs'>('invoices');
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'VALIDATED' | 'DISCREPANCY_FLAGGED'>('ALL');
   const [search, setSearch] = useState('');
 
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [invRes, logRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/v1/finance/invoices`).then((r) => (r.ok ? r.json() : [])),
-        fetch(`${API_BASE_URL}/api/v1/finance/audit-logs`).then((r) => (r.ok ? r.json() : [])),
-      ]);
+      const invRes = await fetch(`${API_BASE_URL}/api/v1/finance/invoices`).then((r) => (r.ok ? r.json() : []));
       setInvoices(Array.isArray(invRes) ? invRes : []);
-      setAuditLogs(Array.isArray(logRes) ? logRes : []);
     } catch {
       setInvoices([]);
-      setAuditLogs([]);
     } finally {
       setLoading(false);
     }
@@ -142,61 +127,43 @@ export default function InvoicesPage() {
         </div>
       </div>
 
-      {/* Tabs & Search */}
+      {/* Header & Search */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-3">
-        <div className="flex items-center gap-4">
-          <button
-            onClick={() => setActiveTab('invoices')}
-            className={`font-semibold text-sm transition pb-2 border-b-2 flex items-center gap-1.5 ${
-              activeTab === 'invoices' ? 'border-rose-600 text-rose-600' : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <FileText className="w-4 h-4" />
-            <span>Danh Sách Hóa Đơn ({invoices.length})</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('logs')}
-            className={`font-semibold text-sm transition pb-2 border-b-2 flex items-center gap-1.5 ${
-              activeTab === 'logs' ? 'border-rose-600 text-rose-600' : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>Nhật Ký Kiểm Toán ({auditLogs.length})</span>
-          </button>
+        <div className="font-semibold text-sm pb-2 border-b-2 border-rose-600 text-rose-600 flex items-center gap-1.5 w-fit">
+          <FileText className="w-4 h-4" />
+          <span>Danh Sách Hóa Đơn ({invoices.length})</span>
         </div>
 
-        {activeTab === 'invoices' && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Tìm số HĐ, đơn vị..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-rose-400"
-              />
-            </div>
-            {(['ALL', 'VALIDATED', 'DISCREPANCY_FLAGGED'] as const).map((st) => (
-              <button
-                key={st}
-                onClick={() => setFilterStatus(st)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                  filterStatus === st ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {st === 'ALL' ? 'Tất cả' : st === 'VALIDATED' ? 'Hợp lệ' : 'Sai lệch'}
-              </button>
-            ))}
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Tìm số HĐ, đơn vị..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-rose-400"
+            />
           </div>
-        )}
+          {(['ALL', 'VALIDATED', 'DISCREPANCY_FLAGGED'] as const).map((st) => (
+            <button
+              key={st}
+              onClick={() => setFilterStatus(st)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                filterStatus === st ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {st === 'ALL' ? 'Tất cả' : st === 'VALIDATED' ? 'Hợp lệ' : 'Sai lệch'}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Main Table Content */}
       <div className="bg-white rounded-2xl border border-rose-100/70 shadow-sm overflow-hidden">
         {loading ? (
           <div className="p-12 text-center text-slate-400">Đang tải dữ liệu hóa đơn kế toán...</div>
-        ) : activeTab === 'invoices' ? (
+        ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50/80 text-slate-600 font-semibold border-b border-slate-200">
@@ -273,37 +240,6 @@ export default function InvoicesPage() {
                     );
                   })
                 )}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50/80 text-slate-600 font-semibold border-b border-slate-200">
-                <tr>
-                  <th className="px-5 py-3.5">Mã Nhật Ký</th>
-                  <th className="px-5 py-3.5">Sự Kiện Kiểm Toán</th>
-                  <th className="px-5 py-3.5">Quy Trình (Workflow)</th>
-                  <th className="px-5 py-3.5">Mô Tả Đối Soát</th>
-                  <th className="px-5 py-3.5">Thời Gian</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {auditLogs.map((log) => (
-                  <tr key={log.id} className="hover:bg-rose-50/20 transition">
-                    <td className="px-5 py-4 font-mono text-xs text-slate-400">#{log.id}</td>
-                    <td className="px-5 py-4">
-                      <span className="font-semibold text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                        {log.event_type}
-                      </span>
-                    </td>
-                    <td className="px-5 py-4 text-xs text-slate-600 font-mono">{log.workflow_id || 'System'}</td>
-                    <td className="px-5 py-4 text-xs text-slate-800">{log.description}</td>
-                    <td className="px-5 py-4 text-xs text-slate-400 font-mono">
-                      {new Date(log.created_at).toLocaleString('vi-VN')}
-                    </td>
-                  </tr>
-                ))}
               </tbody>
             </table>
           </div>
