@@ -235,31 +235,17 @@ export function Navbar() {
 
         {/* Right Status Badge */}
         <div className="flex items-center space-x-2 shrink-0">
-          {aiStatus && (
+          {systemStatus === 'online' && (
             <div
               title={
-                aiStatus.local_ollama_available
-                  ? `Đang kết nối Ollama (${aiStatus.default_local_model}) tại ${aiStatus.local_endpoint || 'localhost'}`
-                  : 'Môi trường Cloud sử dụng Google Gemini API qua n8n'
+                aiStatus?.local_ollama_available
+                  ? `Hệ thống trực tuyến • AI Nội Bộ (${aiStatus.default_local_model}) sẵn sàng`
+                  : 'Hệ thống trực tuyến'
               }
-              className={`hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-semibold ${
-                aiStatus.local_ollama_available
-                  ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
-                  : 'bg-sky-50 border-sky-200 text-sky-700'
-              }`}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold whitespace-nowrap"
             >
-              <Cpu className="w-3.5 h-3.5" />
-              <span>
-                {aiStatus.local_ollama_available
-                  ? 'AI Nội Bộ: Sẵn Sàng'
-                  : 'AI Đám Mây: Sẵn Sàng'}
-              </span>
-            </div>
-          )}
-          {systemStatus === 'online' && (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span className="hidden sm:inline">Hệ Thống Trực Tuyến</span>
+              <span className="hidden sm:inline">Trực Tuyến</span>
             </div>
           )}
           {systemStatus === 'checking' && (

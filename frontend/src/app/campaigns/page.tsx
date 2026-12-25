@@ -835,12 +835,7 @@ export default function CampaignsPage() {
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-blue-100 shadow-sm">
         <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-2xl font-bold text-slate-900">Quản Lý Mẫu Email &amp; Chiến Dịch</h1>
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-              Kiểm duyệt an toàn tự động
-            </span>
-          </div>
+          <h1 className="text-2xl font-bold text-slate-900">Quản Lý Mẫu Email &amp; Chiến Dịch</h1>
           <p className="text-sm text-slate-500 mt-1">
             Tạo và phê duyệt mẫu Email doanh nghiệp, cá nhân hóa thông tin khách hàng, đánh giá chất lượng bằng AI và kiểm soát nội dung trước khi gửi.
           </p>
@@ -1020,18 +1015,10 @@ export default function CampaignsPage() {
               />
               <button
                 type="button"
-                onClick={() => setScoreScheduledAt('2026-12-20T00:00')}
-                className="px-2.5 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold cursor-pointer"
-                title="Đặt giờ 12 giờ đêm để test AI cảnh báo thời điểm xấu"
-              >
-                Test 00:00 Đêm
-              </button>
-              <button
-                type="button"
                 onClick={() => setScoreScheduledAt('2026-12-20T09:00')}
                 className="px-2.5 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold cursor-pointer"
               >
-                09:00 Sáng
+                Giờ Hành Chính (09:00)
               </button>
             </div>
           </div>

@@ -531,24 +531,6 @@ export default function TicketsPage() {
 
         <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
           <button
-            onClick={async () => {
-              setShowLocalAiModal(true);
-              setLocalAiResult(null);
-              try {
-                const res = await fetch(`${API_BASE_URL}/api/v1/ai/status`, { cache: 'no-store' });
-                if (res.ok) setLocalAiStatus(await res.json());
-              } catch {
-                setLocalAiStatus(null);
-              }
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs sm:text-sm font-bold transition shadow-xs"
-            title="Kiểm thử Trợ lý AI chạy bảo mật hoàn toàn trên máy chủ nội bộ"
-          >
-            <Cpu className="w-4 h-4" />
-            <span>Trợ Lý AI Nội Bộ</span>
-          </button>
-
-          <button
             onClick={() => setShowCustomerModal(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white text-xs sm:text-sm font-bold transition shadow-md shadow-rose-200"
             title="Mở cổng gửi email với vai trò Khách hàng thực tế"
