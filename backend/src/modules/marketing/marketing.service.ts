@@ -1818,6 +1818,9 @@ Tệp đối tượng nhận: ${segment} (${audienceLabel})`,
     }
 
     const scheduledAt = this.parseVietnamDateTime(dto.scheduled_at);
+    if (isNaN(scheduledAt.getTime()) || scheduledAt.getTime() < Date.now() - 5 * 60 * 1000) {
+      throw new BadRequestException('Thời gian gửi dự kiến phải từ hiện tại trở về tương lai.');
+    }
     const customParams =
       dto.custom_params && typeof dto.custom_params === 'object' ? dto.custom_params : {};
 

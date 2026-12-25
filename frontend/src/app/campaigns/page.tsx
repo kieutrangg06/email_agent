@@ -219,10 +219,16 @@ export default function CampaignsPage() {
   const [isSavingTpl, setIsSavingTpl] = useState(false);
   const [liveGuardrail, setLiveGuardrail] = useState<{ passed: boolean; issues: string[] } | null>(null);
 
+  const getCurrentLocalDateTimeInput = () => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  };
+
   // Context for Admin AI Scoring (timing + audience)
   const [scoreSegment, setScoreSegment] = useState('VIP_80');
   const [aiEngineMode, setAiEngineMode] = useState<'gemini_n8n' | 'qwen_self_hosted'>('gemini_n8n');
-  const [scoreScheduledAt, setScoreScheduledAt] = useState('2026-12-20T09:00');
+  const [scoreScheduledAt, setScoreScheduledAt] = useState(() => getCurrentLocalDateTimeInput());
 
   // New Dynamic Field State
   const [newFieldKey, setNewFieldKey] = useState('');
@@ -238,7 +244,7 @@ export default function CampaignsPage() {
   const [campParam1, setCampParam1] = useState('Ưu đãi 15% khách hàng thân thiết');
   const [campParam2, setCampParam2] = useState('31/12/2026');
   const [campCustomParams, setCampCustomParams] = useState<Record<string, string>>({});
-  const [campSchedule, setCampSchedule] = useState('2026-12-20T09:00');
+  const [campSchedule, setCampSchedule] = useState(() => getCurrentLocalDateTimeInput());
   const [isCreatingCamp, setIsCreatingCamp] = useState(false);
 
   // Preview Modal State
@@ -731,6 +737,10 @@ export default function CampaignsPage() {
     e.preventDefault();
     if (!campName.trim() || !campTemplateId) {
       showToast('Vui lòng nhập tên chiến dịch và chọn 1 Template đã được Admin duyệt.');
+      return;
+    }
+    if (campSchedule && new Date(campSchedule).getTime() < Date.now() - 5 * 60 * 1000) {
+      showToast('Thời gian gửi dự kiến phải từ hiện tại trở về tương lai.');
       return;
     }
     setIsCreatingCamp(true);
@@ -1478,6 +1488,7 @@ export default function CampaignsPage() {
               <label className="block text-xs font-semibold text-slate-700 mb-1">Thời gian gửi dự kiến</label>
               <input
                 type="datetime-local"
+                min={getCurrentLocalDateTimeInput()}
                 value={campSchedule}
                 onChange={(e) => setCampSchedule(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500"
