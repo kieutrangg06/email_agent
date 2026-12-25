@@ -169,6 +169,11 @@ const HOLIDAY_CAMPAIGN_TYPES = [
 const SEGMENT_OPTIONS = [
   { value: 'ALL', label: 'Tất cả khách hàng CRM' },
   { value: 'VIP_80', label: 'Khách VIP tiềm năng (>= 80 điểm)' },
+  { value: 'GENDER_MALE', label: 'Khách hàng Nam (Danh xưng Anh)' },
+  { value: 'GENDER_FEMALE', label: 'Khách hàng Nữ (Danh xưng Chị)' },
+  { value: 'UNDER_30', label: 'Khách hàng trẻ (Dưới 30 tuổi)' },
+  { value: 'OVER_30', label: 'Khách hàng từ 30 tuổi trở lên' },
+  { value: 'HEALTH_CARE_BIRTHDAY', label: 'Khách có ngày sinh (Chăm sóc định kỳ)' },
 ];
 
 const SEGMENT_LABELS: Record<string, string> = Object.fromEntries(
