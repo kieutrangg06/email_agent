@@ -291,7 +291,7 @@ export default function CrmPage() {
         </div>
       </div>
 
-      {/* Tabs & Filters */}
+      {/* Tabs */}
       <div className="flex items-center justify-between border-b border-slate-200">
         <div className="flex items-center gap-4">
           <button
@@ -313,22 +313,6 @@ export default function CrmPage() {
             <span>Hồ Sơ Khách Hàng (Customer Scores)</span>
           </button>
         </div>
-
-        {activeTab === 'deals' && (
-          <div className="flex items-center gap-1.5 pb-2 overflow-x-auto">
-            {STAGE_FILTERS.map((st) => (
-              <button
-                key={st.key}
-                onClick={() => setFilterStage(st.key)}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
-                  filterStage === st.key ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {st.label}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
       {/* Main Table Content */}
@@ -344,20 +328,19 @@ export default function CrmPage() {
                   <th className="px-5 py-3.5">Khách Hàng / Công Ty</th>
                   <th className="px-5 py-3.5">Ngân Sách Dự Kiến</th>
                   <th className="px-5 py-3.5">Điểm Tiềm Năng</th>
-                  <th className="px-5 py-3.5">Giai Đoạn</th>
                   <th className="px-5 py-3.5">Follow-up</th>
                   <th className="px-5 py-3.5">Phụ Trách</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredDeals.length === 0 ? (
+                {deals.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-5 py-10 text-center text-slate-400">
-                      Chưa có cơ hội bán hàng nào trong giai đoạn này.
+                    <td colSpan={6} className="px-5 py-10 text-center text-slate-400">
+                      Chưa có cơ hội bán hàng nào.
                     </td>
                   </tr>
                 ) : (
-                  filteredDeals.map((deal) => {
+                  deals.map((deal) => {
                     const score = Number(deal.lead_score || 70);
                     return (
                       <tr key={deal.id} className="hover:bg-rose-50/20 transition">
@@ -382,9 +365,6 @@ export default function CrmPage() {
                               {score} PTS
                             </span>
                           </div>
-                        </td>
-                        <td className="px-5 py-4">
-                          {formatStageBadge(deal.stage)}
                         </td>
                         <td className="px-5 py-4">
                           <div className="text-xs text-slate-600 flex items-center gap-1 font-medium">
@@ -415,7 +395,6 @@ export default function CrmPage() {
                   <th className="px-5 py-3.5">Doanh Nghiệp / Đơn Vị</th>
                   <th className="px-5 py-3.5">Email &amp; Số Điện Thoại</th>
                   <th className="px-5 py-3.5">Điểm Tiềm Năng</th>
-                  <th className="px-5 py-3.5">Trạng Thái Email</th>
                   <th className="px-5 py-3.5 text-right">Sửa</th>
                 </tr>
               </thead>
@@ -424,16 +403,13 @@ export default function CrmPage() {
                   <tr key={c.id} className="hover:bg-rose-50/20 transition">
                     <td className="px-5 py-4">
                       <div className="font-bold text-slate-900">{c.full_name}</div>
-                      <div className="text-[11px] text-slate-400 font-mono">
-                        last: {c.last_name || '-'} &bull; first: {c.first_name || '-'}
-                      </div>
                     </td>
                     <td className="px-5 py-4 text-xs">
-                      <span className="inline-block px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">
+                      <span className="inline-block px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-semibold">
                         {c.gender || 'Anh/Chị'}
                       </span>
                       <div className="text-slate-500 mt-1 font-mono">
-                        {c.dob ? new Date(c.dob).toLocaleDateString('vi-VN') : 'Chưa có DOB'}
+                        {c.dob ? new Date(c.dob).toLocaleDateString('vi-VN') : 'Chưa có ngày sinh'}
                       </div>
                     </td>
                     <td className="px-5 py-4 text-slate-700 font-medium">{c.company_name}</td>
@@ -446,7 +422,7 @@ export default function CrmPage() {
                         <div className="w-20 bg-slate-100 rounded-full h-2 overflow-hidden">
                           <div
                             className={`h-full rounded-full ${
-                              c.lead_score >= 80 ? 'bg-amber-500' : c.lead_score >= 60 ? 'bg-blue-500' : 'bg-slate-400'
+                              c.lead_score >= 80 ? 'bg-amber-500' : c.lead_score >= 60 ? 'bg-rose-500' : 'bg-slate-400'
                             }`}
                             style={{ width: `${Math.min(c.lead_score, 100)}%` }}
                           />
@@ -454,22 +430,11 @@ export default function CrmPage() {
                         <span className="font-bold text-xs text-slate-700">{c.lead_score}</span>
                       </div>
                     </td>
-                    <td className="px-5 py-4">
-                      {c.is_unsubscribed ? (
-                        <span className="inline-flex items-center gap-1 text-xs text-rose-600 font-semibold">
-                          <AlertTriangle className="w-3.5 h-3.5" /> Từ chối nhận tin
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-xs text-emerald-600 font-semibold">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Sẵn sàng nhận mail
-                        </span>
-                      )}
-                    </td>
                     <td className="px-5 py-4 text-right">
                       <button
                         onClick={() => openEditCustomer(c)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
-                        title="Cập nhật Dynamic Fields (First Name, Last Name, Giới tính, Ngày sinh)"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                        title="Cập nhật thông tin khách hàng"
                       >
                         <Edit3 className="w-4 h-4" />
                       </button>
