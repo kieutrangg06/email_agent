@@ -258,7 +258,7 @@ export default function CrmPage() {
       </div>
 
       {/* Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white p-5 rounded-2xl border border-rose-100/60 shadow-sm">
           <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Tổng Giá Trị Pipeline</div>
           <div className="text-2xl font-black text-slate-900 mt-2">
@@ -280,14 +280,6 @@ export default function CrmPage() {
           <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Tổng Số Khách Hàng</div>
           <div className="text-2xl font-black text-slate-900 mt-2">{customers.length}</div>
           <div className="text-xs text-slate-400 mt-1">Khách hàng trong cơ sở dữ liệu</div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-rose-100/60 shadow-sm">
-          <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Đang Chăm Sóc (Quoted)</div>
-          <div className="text-2xl font-black text-rose-600 mt-2">
-            {deals.filter((d) => d.stage === 'QUOTED' || d.stage === 'PROPOSAL').length}
-          </div>
-          <div className="text-xs text-slate-400 mt-1">Đang trong chu kỳ liên hệ</div>
         </div>
       </div>
 
