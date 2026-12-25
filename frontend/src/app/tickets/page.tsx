@@ -1317,7 +1317,7 @@ export default function TicketsPage() {
                     setCustBody('Kính gửi bộ phận kế toán, Công ty CP Phần Mềm VKU gửi hóa đơn số HD-2026-001: Tiền hàng 10.000.000 đ, thuế VAT 1.000.000 đ, tổng thanh toán là 11.000.000 đ.');
                     setCustAttachmentName('hoa_don_vat_001.pdf');
                     setCustAttachmentSize(145000);
-                    setCustAttachmentContent('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nHÓA ĐƠN ĐIỆN TỬ GTGT (VAT)\nSố HĐ: HD-2026-001\nĐơn vị bán: Công ty CP Phần Mềm VKU\nĐơn vị mua: Công ty TNHH Giải Pháp Số\nTiền hàng chưa thuế: 10.000.000 VNĐ\nThuế suất GTGT 10%: 1.000.000 VNĐ\nTổng cộng tiền thanh toán: 11.000.000 VNĐ\nTrạng thái: Khớp số học 100%');
+                    setCustAttachmentContent('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nHÓA ĐƠN ĐIỆN TỬ GTGT (VAT)\nSố HĐ: HD-2026-001\nMST: 0401987654\nĐơn vị bán: Công ty CP Phần Mềm VKU\nĐơn vị mua: Công ty TNHH Giải Pháp Số\nTiền hàng chưa thuế: 10.000.000 VNĐ\nThuế suất GTGT 10%: 1.000.000 VNĐ\nTổng cộng tiền thanh toán: 11.000.000 VNĐ\nTrạng thái: Khớp số học 100%');
                   }}
                   className="p-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-bold text-left transition flex flex-col gap-0.5"
                 >
@@ -1334,7 +1334,7 @@ export default function TicketsPage() {
                     setCustBody('Kính gửi bộ phận kế toán, đơn vị gửi hóa đơn đối soát HD-AUDIT-002: Tiền hàng 10.000.000 đ, thuế VAT 1.000.000 đ, tổng thanh toán là 15.000.000 đ (Đề nghị kiểm toán xác minh số dư lệch 4 triệu).');
                     setCustAttachmentName('hoa_don_doi_soat.pdf');
                     setCustAttachmentSize(189000);
-                    setCustAttachmentContent('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nHÓA ĐƠN ĐIỆN TỬ GTGT (VAT)\nSố HĐ: HD-AUDIT-002\nĐơn vị bán: Công ty Thiết Bị An Phát\nĐơn vị mua: Công ty TNHH Giải Pháp Số\nTiền hàng chưa thuế: 10.000.000 VNĐ\nThuế suất GTGT 10%: 1.000.000 VNĐ\nTổng cộng tiền thanh toán ghi: 15.000.000 VNĐ\n(Lệch 4.000.000 VNĐ cần cảnh báo Kế toán trưởng)');
+                    setCustAttachmentContent('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nHÓA ĐƠN ĐIỆN TỬ GTGT (VAT)\nSố HĐ: HD-AUDIT-002\nMST: 0401999888\nĐơn vị bán: Công ty Thiết Bị An Phát\nĐơn vị mua: Công ty TNHH Giải Pháp Số\nTiền hàng chưa thuế: 10.000.000 VNĐ\nThuế suất GTGT 10%: 1.000.000 VNĐ\nTổng cộng tiền thanh toán ghi: 15.000.000 VNĐ\n(Lệch 4.000.000 VNĐ cần cảnh báo Kế toán trưởng)');
                   }}
                   className="p-2 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-900 font-bold text-left transition flex flex-col gap-0.5"
                 >

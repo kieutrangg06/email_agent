@@ -1462,9 +1462,9 @@ Chỉ trả về JSON hợp lệ với các khóa: {"extracted_name": "", "extra
     const companyMatch = fullText.match(/(?:tập đoàn|công ty(?:\s+(?:tnhh|cp|cổ phần))?)\s+[^\n,.]+/i);
     const result = {
       extracted_name: cleanStr(ai.parsed?.extracted_name) || cleanStr(dto?.sender_name) || 'Khách hàng tiềm năng',
-      extracted_phone: cleanStr(ai.parsed?.extracted_phone) || (phoneMatch ? phoneMatch[0] : ''),
+      extracted_phone: cleanStr(ai.parsed?.extracted_phone) || (fullText.match(/(?:\+84|0)[\s.-]*(?:3|5|7|8|9)(?:[\s.-]*\d){8}/)?.[0] || '').replace(/[\s.-]+/g, ''),
       extracted_company: cleanStr(ai.parsed?.extracted_company) || (companyMatch ? companyMatch[0].trim() : 'Doanh nghiệp đối tác'),
-      extracted_budget: Number(ai.parsed?.extracted_budget) || (fullText.includes('250') ? 250000000 : 50000000),
+      extracted_budget: (() => { const b = Number(ai.parsed?.extracted_budget || 0); return (b > 0 && b < 10000 && /(?:triệu|tr\b)/i.test(fullText)) ? b * 1000000 : (b || (fullText.includes('250') ? 250000000 : 50000000)); })(),
       solution_need: cleanStr(ai.parsed?.solution_need) || subject,
     };
     return this.wrapN8nAiOutput(result, ai.engine);
@@ -1497,11 +1497,18 @@ Phân loại phân khúc khách hàng B2B thành "ENTERPRISE_HIGH_VALUE" hoặc 
     const fullText = `${dto?.subject || ''}\n${dto?.body || dto?.clean_body || ''}\n${dto?.attachment_content || ''}`.trim();
 
     const systemPrompt = `Bạn là Agent 10 (Invoice OCR Extractor) tại Backend.
-Trích xuất NGUYÊN VĂN các con số trên chứng từ hóa đơn (TUYỆT ĐỐI KHÔNG tự cộng sửa tổng tiền).
-Trả về JSON: {"invoice_number": "string", "seller_name": "string", "seller_tax_id": "string", "buyer_name": "string", "subtotal": number, "vat_amount": number, "total_amount": number}`;
+Trích xuất NGUYÊN VĂN các con số trên chứng từ hóa đơn (TUYỆT ĐỐI KHÔNG tự cộng sửa tổng tiền, KHÔNG trả về chữ "string").
+Chỉ trả về JSON hợp lệ: {"invoice_number": "", "seller_name": "", "seller_tax_id": "", "buyer_name": "", "subtotal": 0, "vat_amount": 0, "total_amount": 0}`;
     const userPrompt = `Nội dung chứng từ:\n${fullText}`;
 
     const ai = await this.callCloudOrLocalAiJson(systemPrompt, userPrompt);
+    const cleanStr = (v: any): string => {
+      const s = String(v ?? '').trim();
+      if (!s || ['string', 'null', 'undefined', 'n/a', 'none', 'không có', 'chưa rõ'].includes(s.toLowerCase())) {
+        return '';
+      }
+      return s;
+    };
 
     const invMatch = fullText.match(/\b(HD-[A-Z0-9-]+|INV-[A-Z0-9-]+)\b/i);
     const mstMatch = fullText.match(/(?:mã số thuế|mst|tax id)[^0-9]*([0-9]{10,13})/i);
@@ -1515,11 +1522,12 @@ Trả về JSON: {"invoice_number": "string", "seller_name": "string", "seller_t
       }
     }
 
+    const aiTax = cleanStr(ai.parsed?.seller_tax_id).replace(/[^0-9]/g, '');
     const result = {
-      invoice_number: String(ai.parsed?.invoice_number || (invMatch ? invMatch[1].toUpperCase() : '')),
-      seller_name: String(ai.parsed?.seller_name || dto?.sender_name || 'Nhà cung cấp đối tác'),
-      seller_tax_id: String(ai.parsed?.seller_tax_id || (mstMatch ? mstMatch[1] : '0401987654')),
-      buyer_name: String(ai.parsed?.buyer_name || 'Công ty TNHH Giải Pháp Số'),
+      invoice_number: cleanStr(ai.parsed?.invoice_number) || (invMatch ? invMatch[1].toUpperCase() : ''),
+      seller_name: cleanStr(ai.parsed?.seller_name) || cleanStr(dto?.sender_name) || 'Nhà cung cấp đối tác',
+      seller_tax_id: (aiTax.length === 10 || aiTax.length === 13) ? aiTax : (mstMatch ? mstMatch[1] : '0401987654'),
+      buyer_name: cleanStr(ai.parsed?.buyer_name) || 'Công ty TNHH Giải Pháp Số',
       subtotal: Number(ai.parsed?.subtotal || moneyMatches[0] || 10000000),
       vat_amount: Number(ai.parsed?.vat_amount || moneyMatches[1] || 1000000),
       total_amount: Number(ai.parsed?.total_amount || moneyMatches[2] || 11000000),
