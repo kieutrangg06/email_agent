@@ -223,6 +223,7 @@ export default function CampaignsPage() {
 
   // Context for Admin AI Scoring (timing + audience)
   const [scoreSegment, setScoreSegment] = useState('VIP_80');
+  const [aiEngineMode, setAiEngineMode] = useState<'gemini_n8n' | 'qwen_self_hosted'>('gemini_n8n');
   const [scoreScheduledAt, setScoreScheduledAt] = useState('2026-12-20T09:00');
 
   // New Dynamic Field State
@@ -396,6 +397,7 @@ export default function CampaignsPage() {
           campaign_type: tplType,
           goal: tplGoal,
           company_name: tplCompanyName,
+          ai_engine: aiEngineMode,
         }),
       });
       if (!res.ok) {
@@ -427,6 +429,7 @@ export default function CampaignsPage() {
         headers: getAuthHeaders(true),
         body: JSON.stringify({
           feedback: tpl.ai_evaluation_notes || 'Tối ưu câu chữ chuyên nghiệp, khắc phục lỗi Guardrail và tăng cá nhân hóa.',
+          ai_engine: aiEngineMode,
         }),
       });
       if (!res.ok) {
@@ -462,6 +465,7 @@ export default function CampaignsPage() {
           subject_template: tplSubject,
           body_template: tplBody,
           semantic_check: true,
+          ai_engine: aiEngineMode,
         }),
       });
       const data = await res.json();
@@ -510,7 +514,7 @@ export default function CampaignsPage() {
       const res = await fetch(`${API_BASE_URL}/api/v1/marketing/templates/${id}/score`, {
         method: 'POST',
         headers: getAuthHeaders(true),
-        body: JSON.stringify({ target_segment: scoreSegment, scheduled_at: scoreScheduledAt }),
+        body: JSON.stringify({ target_segment: scoreSegment, scheduled_at: scoreScheduledAt, ai_engine: aiEngineMode }),
       });
       if (!res.ok) {
         await handleApiError(res, 'Lỗi chấm điểm AI.');
@@ -717,6 +721,7 @@ export default function CampaignsPage() {
       const res = await fetch(`${API_BASE_URL}/api/v1/marketing/campaigns/${id}/score`, {
         method: 'POST',
         headers: getAuthHeaders(true),
+        body: JSON.stringify({ ai_engine: aiEngineMode }),
       });
       if (!res.ok) {
         await handleApiError(res, 'Không thể chấm điểm chiến dịch.');
@@ -873,7 +878,33 @@ export default function CampaignsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setAiEngineMode('gemini_n8n')}
+              className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                aiEngineMode === 'gemini_n8n'
+                  ? 'bg-white text-rose-600 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+              title="Dùng Google Gemini Cloud"
+            >
+              ✨ Gemini (n8n)
+            </button>
+            <button
+              type="button"
+              onClick={() => setAiEngineMode('qwen_self_hosted')}
+              className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                aiEngineMode === 'qwen_self_hosted'
+                  ? 'bg-white text-rose-600 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+              title="Dùng AI Nội Bộ (Ollama qwen2.5:1.5b)"
+            >
+              🧠 AI Local
+            </button>
+          </div>
           <button
             onClick={openCreateModal}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white text-xs sm:text-sm font-bold transition shadow-md shadow-rose-200 cursor-pointer"

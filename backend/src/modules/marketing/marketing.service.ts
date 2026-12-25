@@ -690,6 +690,7 @@ export class MarketingService implements OnModuleInit {
   private async runSemanticSafetyCheck(
     subject: string,
     body: string,
+    aiEngine?: 'gemini_n8n' | 'qwen_self_hosted',
   ): Promise<{ checked: boolean; safe: boolean; issues: string[]; engine: string }> {
     const llmRes = await this.callMarketingLlmJson(
       `Bạn là Bộ Rào Chắn An Toàn Nội Dung (Semantic Guardrail) cho Email Marketing doanh nghiệp.
@@ -700,6 +701,7 @@ Kiểm tra xem Tiêu đề + Nội dung email có mắc bất kỳ lỗi nghiêm
 Lưu ý: Các biến động dạng {{first_name}}, {{gender}}, {{param1}}... là HỢP LỆ, KHÔNG coi là lỗi.
 Chỉ trả về JSON: {"safe": boolean, "issues": ["lý do ngắn bằng tiếng Việt nếu unsafe"]}.`,
       `Tiêu đề: ${subject || '(trống)'}\nNội dung:\n${body}`,
+      aiEngine,
     );
 
     if (!llmRes.data || typeof llmRes.data.safe !== 'boolean') {
@@ -736,6 +738,7 @@ Chỉ trả về JSON: {"safe": boolean, "issues": ["lý do ngắn bằng tiến
     subject_template?: string | null;
     body_template: string;
     includeSemanticCheck?: boolean;
+    ai_engine?: 'gemini_n8n' | 'qwen_self_hosted';
   }): Promise<GuardrailResult> {
     const subject = String(payload.subject_template || '').trim();
     const body = String(payload.body_template || '').trim();
@@ -780,7 +783,7 @@ Chỉ trả về JSON: {"safe": boolean, "issues": ["lý do ngắn bằng tiến
     let semanticChecked = false;
     let semanticEngine = 'skipped';
     if (payload.includeSemanticCheck && body.length >= 15) {
-      const sem = await this.runSemanticSafetyCheck(subject, body);
+      const sem = await this.runSemanticSafetyCheck(subject, body, payload.ai_engine);
       semanticChecked = sem.checked;
       semanticEngine = sem.engine;
       if (!sem.safe) {
@@ -1131,15 +1134,17 @@ Chỉ trả về JSON: {"safe": boolean, "issues": ["lý do ngắn bằng tiến
   private async callMarketingLlmJson(
     systemPrompt: string,
     userPrompt: string,
+    preferredEngine?: 'gemini_n8n' | 'qwen_self_hosted',
   ): Promise<{ data: Record<string, any> | null; engine: string }> {
-    // 1. Ưu tiên gọi Google Gemini API nếu có GEMINI_API_KEY
-    const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_GEMINI_API_KEY || '').trim();
-    if (geminiKey) {
-      const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-      for (const model of models) {
+    const tryGemini = async (): Promise<{ data: Record<string, any> | null; engine: string } | null> => {
+      const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_GEMINI_API_KEY || '').trim();
+      if (!geminiKey) return null;
+      const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'models/gemini-3.5-flash-lite'];
+      for (const rawModel of models) {
+        const modelPath = rawModel.startsWith('models/') ? rawModel : `models/${rawModel}`;
         try {
           const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+            `https://generativelanguage.googleapis.com/v1beta/${modelPath}:generateContent?key=${encodeURIComponent(geminiKey)}`,
             {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -1162,58 +1167,69 @@ Chỉ trả về JSON: {"safe": boolean, "issues": ["lý do ngắn bằng tiến
             const json: any = await res.json();
             const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
             const parsed = this.extractJsonObject(text);
-            if (parsed) return { data: parsed, engine: `gemini:${model}` };
+            if (parsed) return { data: parsed, engine: `gemini:${rawModel}` };
           }
         } catch {
-          // Thử model kế tiếp hoặc fallback sang Ollama
+          // Thử model kế tiếp
         }
       }
-    }
+      return null;
+    };
 
-    // 2. Thử gọi Ollama Self-Hosted (VPS / Local)
-    const endpoints = process.env.OLLAMA_BASE_URL
-      ? [process.env.OLLAMA_BASE_URL.replace(/\/+$/, '')]
-      : ['http://127.0.0.1:11434', 'http://host.docker.internal:11434'];
-    const ollamaModel = process.env.OLLAMA_MODEL || 'qwen2.5:1.5b';
+    const tryOllama = async (): Promise<{ data: Record<string, any> | null; engine: string } | null> => {
+      const endpoints = process.env.OLLAMA_BASE_URL
+        ? [process.env.OLLAMA_BASE_URL.replace(/\/+$/, '')]
+        : ['http://127.0.0.1:11434', 'http://host.docker.internal:11434'];
+      const ollamaModel = process.env.OLLAMA_MODEL || 'qwen2.5:1.5b';
 
-    for (const ep of endpoints) {
-      try {
-        const probe = await fetch(`${ep}/api/tags`, { signal: AbortSignal.timeout(1500) });
-        if (!probe.ok) continue;
-        const tagData: any = await probe.json().catch(() => ({}));
-        const activeModel = tagData?.models?.[0]?.name || ollamaModel;
+      for (const ep of endpoints) {
+        try {
+          const probe = await fetch(`${ep}/api/tags`, { signal: AbortSignal.timeout(1500) });
+          if (!probe.ok) continue;
+          const tagData: any = await probe.json().catch(() => ({}));
+          const activeModel = tagData?.models?.[0]?.name || ollamaModel;
 
-        const chatRes = await fetch(`${ep}/api/chat`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(15000),
-          body: JSON.stringify({
-            model: activeModel,
-            stream: false,
-            format: 'json',
-            keep_alive: '24h',
-            options: { temperature: 0.2, num_ctx: 1536, num_predict: 420 },
-            messages: [
-              { role: 'system', content: systemPrompt },
-              { role: 'user', content: userPrompt },
-            ],
-          }),
-        });
-        if (chatRes.ok) {
-          const cJson: any = await chatRes.json();
-          const parsed = this.extractJsonObject(cJson?.message?.content || '');
-          if (parsed) return { data: parsed, engine: `ollama:${activeModel}` };
+          const chatRes = await fetch(`${ep}/api/chat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(15000),
+            body: JSON.stringify({
+              model: activeModel,
+              stream: false,
+              format: 'json',
+              keep_alive: '24h',
+              options: { temperature: 0.2, num_ctx: 1536, num_predict: 420 },
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userPrompt },
+              ],
+            }),
+          });
+          if (chatRes.ok) {
+            const cJson: any = await chatRes.json();
+            const parsed = this.extractJsonObject(cJson?.message?.content || '');
+            if (parsed) return { data: parsed, engine: `ollama:${activeModel}` };
+          }
+        } catch {
+          // Bỏ qua endpoint không phản hồi
         }
-      } catch {
-        // Bỏ qua endpoint không phản hồi
       }
-    }
+      return null;
+    };
 
-    return { data: null, engine: 'rule-based-fallback' };
+    if (preferredEngine === 'qwen_self_hosted') {
+      return (await tryOllama()) || (await tryGemini()) || { data: null, engine: 'rule-based-fallback' };
+    }
+    return (await tryGemini()) || (await tryOllama()) || { data: null, engine: 'rule-based-fallback' };
   }
 
   // AI CHỈ GỢI Ý BẢN NHÁP (CÓ INPUT GUARDRAIL RÀO TRƯỚC + PRE-GUARDRAIL RÀO SAU, KHÔNG TỰ DUYỆT/GỬI)
-  async suggestTemplateDraft(dto: { campaign_type: string; goal?: string; company_name?: string }) {
+  async suggestTemplateDraft(dto: {
+    campaign_type: string;
+    goal?: string;
+    company_name?: string;
+    ai_engine?: 'gemini_n8n' | 'qwen_self_hosted';
+  }) {
     const type = (dto.campaign_type || 'FOLLOW_UP').toUpperCase();
     const goal = (dto.goal || '').trim();
     const companyName = (dto.company_name || 'VKU Enterprise').trim();
@@ -1286,6 +1302,7 @@ QUY TẮC BẮT BUỘC:
 2. Nội dung phải trung thực, lịch sự, chuyên nghiệp, tôn trọng thương hiệu ${companyName}; KHÔNG tạo thông tin sai sự thật hay cam kết vượt mức cho phép.
 3. subject_template trang trọng, body_template có lời chào dùng {{gender}} {{first_name}} hoặc {{full_name}}, lồng {{param1}} và {{param2}}, ký tên ${companyName}.`,
       `Hãy gợi ý bản nháp Email Template cho loại chiến dịch ${type}${goal ? `, mục tiêu: ${goal}` : ''}.`,
+      dto.ai_engine,
     );
 
     let finalSubject = String(llmRes.data?.subject_template || '').trim();
@@ -1317,7 +1334,7 @@ QUY TẮC BẮT BUỘC:
   }
 
   // AI HỖ TRỢ CHỈNH SỬA LẠI TEMPLATE (Dựa trên kết quả chấm điểm / góp ý — chỉ trả bản nháp, không tự lưu đè)
-  async improveTemplateDraft(id: number, feedback?: string) {
+  async improveTemplateDraft(id: number, feedback?: string, aiEngineInput?: 'gemini_n8n' | 'qwen_self_hosted') {
     const tpl = await this.getTemplateById(id);
     const cleanFeedback = String(feedback || '').trim();
 
@@ -1347,6 +1364,7 @@ QUY TẮC:
 - Nhận xét chấm điểm trước đó: ${tpl.ai_evaluation_notes || 'Chưa có'}
 - Lỗi Guardrail cần sửa: ${currentIssues || 'Không có'}
 - Yêu cầu chỉnh sửa thêm từ Admin: ${cleanFeedback || 'Tối ưu câu chữ chuyên nghiệp, cá nhân hóa rõ ràng và đạt điểm cao hơn.'}`,
+      aiEngineInput,
     );
 
     let improvedSubject = String(llmRes.data?.subject_template || '').trim();
@@ -1389,12 +1407,16 @@ QUY TẮC:
   }
 
   // AI CHẤM ĐIỂM (SCORING) + ĐÁNH GIÁ THỜI GIAN, ĐỐI TƯỢNG & KIỂM TRA GUARDRAIL
-  async scoreTemplate(id: number, context?: { target_segment?: string; scheduled_at?: string }) {
+  async scoreTemplate(
+    id: number,
+    context?: { target_segment?: string; scheduled_at?: string; ai_engine?: 'gemini_n8n' | 'qwen_self_hosted' },
+  ) {
     const tpl = await this.getTemplateById(id);
     const guard = await this.runPreGuardrail({
       subject_template: tpl.subject_template,
       body_template: tpl.body_template,
       includeSemanticCheck: true,
+      ai_engine: context?.ai_engine,
     });
 
     // 1. Đánh giá quy tắc nền (Content, Timing, Audience & Guardrail)
@@ -1478,6 +1500,7 @@ Dynamic fields hợp lệ đã dùng: ${guard.used_fields.join(', ') || 'Không 
 Pre-Guardrail passed: ${guard.passed} (${guard.issues.join('; ') || 'Không có lỗi'})
 Thời điểm dự kiến gửi: ${scheduledHourLabel}
 Tệp đối tượng nhận: ${segment} (${audienceLabel})`,
+      context?.ai_engine,
     );
 
     let aiEngine = llmScore.engine;
@@ -1818,7 +1841,7 @@ Tệp đối tượng nhận: ${segment} (${audienceLabel})`,
   }
 
   // AI CHẤM ĐIỂM TỔNG THỂ CHIẾN DỊCH (Template + Giờ gửi + Nhân khẩu học tệp đối tượng thực tế trong DB)
-  async scoreCampaign(campaignId: number) {
+  async scoreCampaign(campaignId: number, aiEngineInput?: 'gemini_n8n' | 'qwen_self_hosted') {
     await this.ensureSchemaAndSeed();
     const cRes = await this.db.query(`SELECT * FROM marketing_campaigns WHERE id = $1 LIMIT 1;`, [campaignId]);
     if (cRes.rows.length === 0) throw new NotFoundException(`Không tìm thấy chiến dịch #${campaignId}`);
@@ -1873,6 +1896,7 @@ Tham số param1: ${campaign.param1_value || '(trống)'} | param2: ${campaign.p
 Thời gian hẹn gửi: ${scheduleStr}
 Phân khúc chọn: ${campaign.target_segment} (${this.getSegmentLabel(campaign.target_segment)})
 Thống kê đối tượng thực tế từ DB: Tổng ${audience.length} người (Nam: ${maleCount}, Nữ: ${femaleCount}, Unsubscribed: ${unsubCount}).`,
+      aiEngineInput,
     );
 
     let aiEngine = llmEval.engine;

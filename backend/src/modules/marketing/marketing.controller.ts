@@ -127,20 +127,21 @@ export class MarketingController {
   @Post('templates/:id/ai-improve')
   async improveTemplate(
     @Param('id', ParseIntPipe) id: number,
-    @Body() body?: { feedback?: string },
+    @Body() body?: { feedback?: string; ai_engine?: 'gemini_n8n' | 'qwen_self_hosted' },
   ) {
-    return this.marketingService.improveTemplateDraft(id, body?.feedback);
+    return this.marketingService.improveTemplateDraft(id, body?.feedback, body?.ai_engine);
   }
 
   // Pre-Guardrail kiểm tra tức thì (kèm semantic check tùy chọn) trước khi lưu
   @Post('templates/check-guardrail')
   async checkPreGuardrail(
-    @Body() body: { subject_template?: string; body_template: string; semantic_check?: boolean },
+    @Body() body: { subject_template?: string; body_template: string; semantic_check?: boolean; ai_engine?: 'gemini_n8n' | 'qwen_self_hosted' },
   ) {
     return this.marketingService.runPreGuardrail({
       subject_template: body.subject_template,
       body_template: body.body_template,
       includeSemanticCheck: body.semantic_check !== false,
+      ai_engine: body.ai_engine,
     });
   }
 
@@ -200,8 +201,11 @@ export class MarketingController {
 
   @UseGuards(AdminGuard)
   @Post('campaigns/:id/score')
-  async scoreCampaign(@Param('id', ParseIntPipe) id: number) {
-    return this.marketingService.scoreCampaign(id);
+  async scoreCampaign(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body?: { ai_engine?: 'gemini_n8n' | 'qwen_self_hosted' },
+  ) {
+    return this.marketingService.scoreCampaign(id, body?.ai_engine);
   }
 
   @UseGuards(AdminGuard)
