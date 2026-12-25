@@ -125,12 +125,6 @@ export default function LoginPage() {
     }
   };
 
-  const fillQuickCredentials = (demoEmail: string, demoPass: string) => {
-    setEmail(demoEmail);
-    setPassword(demoPass);
-    setError('');
-  };
-
   return (
     <div className="min-h-[calc(100vh-140px)] flex flex-col justify-center items-center py-8 px-4 sm:px-6">
       <div className="w-full max-w-md space-y-6">
@@ -262,38 +256,13 @@ export default function LoginPage() {
           <button
             type="button"
             onClick={handleDemoMode}
-            className="w-full py-2.5 px-4 rounded-xl bg-slate-50 hover:bg-rose-50/80 border border-slate-200 hover:border-rose-300 text-slate-700 hover:text-rose-600 font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2 group shadow-xs cursor-pointer"
+            disabled={loading || success}
+            className="w-full py-2.5 px-4 rounded-xl bg-slate-50 hover:bg-rose-50/80 border border-slate-200 hover:border-rose-300 text-slate-700 hover:text-rose-600 font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2 group shadow-xs cursor-pointer disabled:opacity-60"
           >
             <Zap className="w-4 h-4 text-amber-500 group-hover:scale-110 transition" />
-            <span>Truy Cập Chế Độ Demo (Bỏ Qua Đăng Nhập)</span>
+            <span>Đăng Nhập Nhanh Quản Trị (Admin)</span>
             <ArrowRight className="w-3.5 h-3.5 ml-1 text-slate-400 group-hover:translate-x-1 transition" />
           </button>
-
-          {/* Quick Demo Credentials */}
-          <div className="bg-slate-50/80 rounded-2xl p-3 border border-slate-200/80 text-[11px] text-slate-500 space-y-1.5">
-            <div className="font-semibold text-slate-600 flex items-center justify-between">
-              <span>Tài khoản kiểm thử nhanh:</span>
-              <span className="text-[10px] text-rose-500">Bấm để điền</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => fillQuickCredentials('admin@enterprise.vn', 'SecretPassword123!')}
-                className="text-left p-1.5 rounded-lg bg-white border border-slate-200 hover:border-rose-300 hover:bg-rose-50/40 text-[11px] transition"
-              >
-                <div className="font-medium text-slate-700">Quản Trị Viên</div>
-                <div className="text-[10px] text-slate-400 truncate">admin@enterprise.vn</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => fillQuickCredentials('support@enterprise.vn', 'support123')}
-                className="text-left p-1.5 rounded-lg bg-white border border-slate-200 hover:border-rose-300 hover:bg-rose-50/40 text-[11px] transition"
-              >
-                <div className="font-medium text-slate-700">Kỹ Thuật Viên</div>
-                <div className="text-[10px] text-slate-400 truncate">support@enterprise.vn</div>
-              </button>
-            </div>
-          </div>
         </div>
 
         {/* Feature Badges Footer */}

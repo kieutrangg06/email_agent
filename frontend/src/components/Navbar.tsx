@@ -164,28 +164,28 @@ export function Navbar() {
     },
     {
       href: '/crm',
-      label: 'CRM Leads',
+      label: 'CRM',
       icon: Users,
       activeColor: 'text-amber-600 bg-amber-50 border-amber-200/80',
       iconColor: 'text-amber-500',
     },
     {
       href: '/campaigns',
-      label: 'Template & Chiến Dịch',
+      label: 'Templates',
       icon: Megaphone,
       activeColor: 'text-blue-600 bg-blue-50 border-blue-200/80',
       iconColor: 'text-blue-500',
     },
     {
       href: '/landing',
-      label: 'Landing Page',
+      label: 'Landing',
       icon: Globe,
       activeColor: 'text-cyan-600 bg-cyan-50 border-cyan-200/80',
       iconColor: 'text-cyan-500',
     },
     {
       href: '/invoices',
-      label: 'Hóa Đơn & OCR',
+      label: 'Hóa Đơn',
       icon: FileText,
       activeColor: 'text-purple-600 bg-purple-50 border-purple-200/80',
       iconColor: 'text-purple-500',
@@ -205,14 +205,14 @@ export function Navbar() {
             <span className="font-extrabold text-base text-slate-800 tracking-tight flex items-center gap-1.5">
               Email AI CRM
             </span>
-            <span className="text-[11px] text-slate-400 font-medium hidden sm:inline">
+            <span className="text-[11px] text-slate-400 font-medium hidden xl:inline">
               Enterprise Helpdesk &amp; CRM Platform
             </span>
           </div>
         </Link>
 
         {/* Center Navigation Links */}
-        <nav className="hidden md:flex items-center space-x-1 lg:space-x-1.5 text-xs lg:text-sm overflow-x-auto">
+        <nav className="hidden md:flex items-center space-x-1 text-xs lg:text-sm overflow-x-auto">
           {navLinks.map((link) => {
             const Icon = link.icon;
             const isActive = pathname === link.href;
@@ -220,7 +220,7 @@ export function Navbar() {
               <Link
                 key={link.href}
                 href={link.href}
-                className={`px-2.5 lg:px-3 py-1.5 rounded-lg transition font-semibold flex items-center gap-1.5 border ${
+                className={`whitespace-nowrap shrink-0 px-2.5 py-1.5 rounded-lg transition font-semibold flex items-center gap-1.5 border ${
                   isActive
                     ? link.activeColor
                     : 'text-slate-700 border-transparent hover:bg-slate-100/80 hover:text-slate-900'
