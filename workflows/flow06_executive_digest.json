@@ -170,7 +170,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  toEmail: \"tranngo170770@gmail.com\",\n  subject: ('📊 [BÁO CÁO ĐIỀU HÀNH NGÀY] ' + $('4. Detect Incident Spike Code').first().json.summary_date + ($('4. Detect Incident Spike Code').first().json.is_spike_detected ? ' 🚨 [CẢNH BÁO SỰ CỐ]' : '')),\n  html: ($('6. Format Executive HTML Report Code').first().json.html_digest),\n  workflow_id: \"flow06_executive_digest\",\n  event_type: \"N8N_TRIGGER_BACKEND_MAIL\"\n}) }}",
+        "jsonBody": "={{ JSON.stringify({\n  toEmail: \"tranngo170770@gmail.com\",\n  subject: (\"📊 [BÁO CÁO ĐIỀU HÀNH NGÀY] \" + $(\"4. Detect Incident Spike Code\").first().json.summary_date + ($(\"4. Detect Incident Spike Code\").first().json.is_spike_detected ? \" 🚨 [CẢNH BÁO SỰ CỐ]\" : \"\")),\n  template_type: \"EXEC_DIGEST\",\n  template_vars: {\n    param1: ($(\"4. Detect Incident Spike Code\").first().json.summary_date || \"\"),\n    param2: ($(\"5. AI Executive Summarizer Agent\").first().json.executive_summary || $(\"4. Detect Incident Spike Code\").first().json.summary_text || \"Hệ thống vận hành ổn định.\")\n  },\n  workflow_id: \"flow06_executive_digest\",\n  event_type: \"N8N_TRIGGER_BACKEND_MAIL\"\n}) }}",
         "options": {}
       }
     },
@@ -218,7 +218,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  toEmail: \"tranngo170770@gmail.com\",\n  subject: \"🚨 [CẢNH BÁO ĐỎ KHẨN CẤP CEO] ĐỘT BIẾN SỰ CỐ P1 VƯỢT NGƯỠNG AN TOÀN\",\n  html: ($('6. Format Executive HTML Report Code').first().json.emergency_alert_html),\n  workflow_id: \"flow06_executive_digest\",\n  event_type: \"N8N_TRIGGER_BACKEND_MAIL\"\n}) }}",
+        "jsonBody": "={{ JSON.stringify({\n  toEmail: \"tranngo170770@gmail.com\",\n  subject: \"🚨 [CẢNH BÁO ĐỎ KHẨN CẤP CEO] ĐỘT BIẾN SỰ CỐ P1 VƯỢT NGƯỠNG AN TOÀN\",\n  template_type: \"TICKET_ALERT\",\n  template_vars: {\n    priority: \"P1 SPIKE ALERT\",\n    email: \"system-monitor@kieutrang.me\",\n    ticket_code: \"EXEC-SPIKE\",\n    assigned_to: \"Ban Giám Đốc\",\n    param1: \"Đột biến sự cố P1 vượt ngưỡng an toàn trong 24h\",\n    param2: ($(\"5. AI Executive Summarizer Agent\").first().json.executive_summary || \"Vui lòng kiểm tra /analytics ngay.\")\n  },\n  workflow_id: \"flow06_executive_digest\",\n  event_type: \"N8N_TRIGGER_BACKEND_MAIL\"\n}) }}",
         "options": {}
       }
     },

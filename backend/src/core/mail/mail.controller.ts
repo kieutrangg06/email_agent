@@ -44,18 +44,34 @@ export class MailController {
       fromName?: string;
       workflow_id?: string;
       event_type?: string;
+      template_type?: string;
+      template_vars?: Record<string, string>;
     },
   ) {
     const to = String(body?.toEmail || body?.to || '').trim();
-    const subject = String(body?.subject || 'Thông báo từ Hệ thống Enterprise AI').trim();
-    const html = String(body?.html || body?.text || '').trim();
-    const fromName = String(body?.fromName || 'Enterprise AI Helpdesk').trim();
+    let subject = String(body?.subject || 'Thông báo từ Hệ thống Enterprise AI').trim();
+    let html = String(body?.html || body?.text || '').trim();
+    let fromName = String(body?.fromName || 'Enterprise AI Helpdesk').trim();
 
     if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
       throw new BadRequestException(`Địa chỉ email người nhận không hợp lệ: "${to}"`);
     }
+
+    // Nếu n8n truyền template_type + template_vars (thuần dữ liệu, không nhúng HTML ở n8n), Backend tự render từ DB Template
+    if (body?.template_type) {
+      const dbTpl = await this.mailService.renderFromDbTemplate(
+        String(body.template_type).trim().toUpperCase(),
+        body.template_vars || {},
+      );
+      if (dbTpl) {
+        subject = body?.subject?.trim() || dbTpl.subject || subject;
+        html = dbTpl.html;
+        fromName = dbTpl.companyName || fromName;
+      }
+    }
+
     if (!html) {
-      throw new BadRequestException('Nội dung email (html) không được để trống');
+      throw new BadRequestException('Nội dung email (html hoặc template_type hợp lệ) không được để trống');
     }
 
     const plainText = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -124,6 +140,7 @@ export class MailController {
     let finalHtml = html;
     let finalFromName = fromName;
     if (
+      !body?.template_type &&
       body?.workflow_id === 'flow05_hitl_approval_send' &&
       !/Official Resolution|Phản Hồi Xử Lý Yêu Cầu Hỗ Trợ|Approved Template/i.test(html)
     ) {

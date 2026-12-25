@@ -99,7 +99,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  toEmail: ($json.recipient_email),\n  subject: ($json.final_subject),\n  html: ($json.final_html),\n  workflow_id: \"flow05_hitl_approval_send\",\n  event_type: \"N8N_TRIGGER_BACKEND_MAIL\"\n}) }}",
+        "jsonBody": "={{ JSON.stringify({\n  toEmail: ($json.recipient_email),\n  subject: ($json.final_subject),\n  template_type: \"TICKET_REPLY\",\n  template_vars: {\n    full_name: ($json.sender_name || $json.recipient_email || \"Quý khách\"),\n    ticket_code: ($json.ticket_code || \"\"),\n    assigned_to: ($json.reviewed_by || \"Enterprise Support Team\"),\n    param1: ($json.final_subject || \"\"),\n    param2: ($json.final_body || $json.final_html || \"\")\n  },\n  workflow_id: \"flow05_hitl_approval_send\",\n  event_type: \"N8N_TRIGGER_BACKEND_MAIL\"\n}) }}",
         "options": {}
       }
     },
