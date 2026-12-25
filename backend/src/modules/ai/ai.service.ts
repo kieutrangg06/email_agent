@@ -698,7 +698,7 @@ ${ragSnippet || '(Không có tài liệu)'}`;
       const chosenAgent = allAgents[0] || {
         id: null,
         full_name: 'Nguyễn Văn An',
-        email: 'tranngo170770@gmail.com',
+        email: 'leb400509@gmail.com',
       };
 
       const ticketCode = `TK-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -713,7 +713,7 @@ ${ragSnippet || '(Không có tài liệu)'}`;
         priority,
         assigned_agent_id: chosenAgent.id,
         assigned_to: chosenAgent.full_name || chosenAgent.name || 'Nguyễn Văn An',
-        agent_email: chosenAgent.email || 'tranngo170770@gmail.com',
+        agent_email: chosenAgent.email || 'leb400509@gmail.com',
         affected_module: ai.affected_module || (category === 'Technical' ? 'Hệ thống / Ứng dụng' : 'Hành chính'),
         reproduce_steps: ai.reproduce_steps,
         status: 'OPEN',

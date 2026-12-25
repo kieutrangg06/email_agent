@@ -125,7 +125,7 @@ export class TicketsService {
     const category = data.category || 'Technical';
     const priority = data.priority || 'P1 - Critical';
     const assignedTo = data.assigned_to || 'Nguyễn Văn An';
-    const agentEmail = data.agent_email || 'tranngo170770@gmail.com';
+    const agentEmail = data.agent_email || 'leb400509@gmail.com';
     const senderEmail = data.customer_email || data.sender_email || 'guest@enterprise.com';
     const title = data.title || data.subject || 'Yêu cầu hỗ trợ kỹ thuật';
     const description = data.description || '';
