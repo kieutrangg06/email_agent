@@ -216,15 +216,15 @@ export class MarketingService implements OnModuleInit {
         );
       }
 
-      // Cập nhật first_name, last_name, gender, dob cho khách hàng cũ nếu chưa có
+      // Cập nhật first_name, last_name cho khách hàng cũ nếu chưa có (KHÔNG tự bịa ngày sinh dob!)
       await this.db.query(`
         UPDATE crm_customers
         SET
           first_name = COALESCE(NULLIF(first_name, ''), SPLIT_PART(TRIM(COALESCE(full_name, 'Quý khách')), ' ', ARRAY_LENGTH(STRING_TO_ARRAY(TRIM(COALESCE(full_name, 'Quý khách')), ' '), 1))),
           last_name = COALESCE(NULLIF(last_name, ''), SPLIT_PART(TRIM(COALESCE(full_name, 'Quý khách')), ' ', 1)),
-          gender = COALESCE(NULLIF(gender, ''), CASE WHEN full_name ILIKE '%Thị%' OR full_name ILIKE '%Lan%' OR full_name ILIKE '%Trang%' OR full_name ILIKE '%Mai%' THEN 'Chị' ELSE 'Anh' END),
-          dob = COALESCE(dob, DATE '1995-08-15')
-        WHERE first_name IS NULL OR last_name IS NULL OR dob IS NULL;
+          gender = COALESCE(NULLIF(gender, ''), 'Anh/Chị')
+        WHERE first_name IS NULL OR last_name IS NULL;
+        UPDATE crm_customers SET dob = NULL WHERE dob = DATE '1995-08-15' AND full_name = 'Khách hàng tiềm năng';
       `);
 
       // Seed 12 Dynamic Fields chuẩn hóa trong DB (thuần Email Marketing)
