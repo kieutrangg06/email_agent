@@ -249,19 +249,22 @@ export class DraftsService implements OnModuleInit {
       }
     }
 
-    const senderName = payload.sender_name || payload.from_name || recipientEmail.split('@')[0];
+    const cleanDraftText = (v: any): string => {
+      const s = typeof v === 'object' && v !== null ? '' : String(v ?? '').trim();
+      if (!s || /\[object Object\]|^\s*(string|undefined|null|n\/a|none)\s*$/i.test(s)) return '';
+      return s;
+    };
+    const senderName = cleanDraftText(payload.sender_name || payload.from_name) || recipientEmail.split('@')[0];
     const incomingOriginalSubject =
-      payload.original_subject ||
-      ticketData?.title ||
-      ticketData?.subject ||
-      payload.subject ||
+      cleanDraftText(ticketData?.title || ticketData?.subject) ||
+      cleanDraftText(payload.original_subject) ||
+      cleanDraftText(payload.subject) ||
       'Yêu cầu hỗ trợ';
     const incomingOriginalBody =
-      payload.original_body ||
-      ticketData?.description ||
-      ticketData?.summary ||
-      payload.body ||
-      payload.content ||
+      cleanDraftText(ticketData?.description) ||
+      cleanDraftText(payload.original_body) ||
+      cleanDraftText(ticketData?.summary) ||
+      cleanDraftText(payload.body || payload.content) ||
       '';
 
     // 2.1. KIỂM TRA XEM TRONG THREAD NÀY ĐÃ CÓ BẢN NHÁP NÀO ĐANG CHỜ DUYỆT KHÔNG (BÀI TOÁN CỦA THẦY)
@@ -571,7 +574,17 @@ export class DraftsService implements OnModuleInit {
              t.assigned_to, 
              t.title as ticket_title,
              t.status as ticket_status,
-             t.sla_due_at
+             t.sla_due_at,
+             CASE
+               WHEN d.original_subject IS NULL OR d.original_subject ~* '^\\s*(Yêu cầu hỗ trợ kỹ thuật|string|undefined|null)\\s*$'
+                 THEN COALESCE(NULLIF(t.title, ''), d.original_subject)
+               ELSE d.original_subject
+             END AS original_subject,
+             CASE
+               WHEN d.original_body IS NULL OR d.original_body ~* '\\[object Object\\]|^\\s*(string|undefined|null)\\s*$'
+                 THEN COALESCE(NULLIF(t.description, ''), NULLIF(t.summary, ''), 'Không có nội dung chi tiết.')
+               ELSE d.original_body
+             END AS original_body
       FROM email_drafts d 
       LEFT JOIN tickets t ON (d.ticket_code = t.ticket_code OR d.ticket_id = t.id)
     `;
