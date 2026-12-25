@@ -1124,10 +1124,11 @@ export default function TicketsPage() {
                 <p className="font-mono font-bold text-emerald-700">
                   {selectedMail.sla_deadline ? new Date(selectedMail.sla_deadline).toLocaleString('vi-VN') : '---'}
                 </p>
-                {selectedMail.urgency_reason &&
-                  !['none', 'null', 'undefined', 'n/a'].includes(String(selectedMail.urgency_reason).trim().toLowerCase()) && (
-                    <p className="text-slate-500 mt-1">Lý do khẩn cấp: {selectedMail.urgency_reason}</p>
-                  )}
+                {String(selectedMail.priority || '').includes('P1') &&
+                  selectedMail.urgency_reason &&
+                  !['none', 'null', 'undefined', 'n/a', 'ai triage auto processed'].includes(
+                    String(selectedMail.urgency_reason).trim().toLowerCase()
+                  ) && <p className="text-slate-500 mt-1">Lý do khẩn cấp: {selectedMail.urgency_reason}</p>}
               </div>
             </div>
 
