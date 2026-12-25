@@ -295,6 +295,9 @@ export class DraftsService implements OnModuleInit {
     const isGenericMismatchedDraft =
       !proposedBody.trim() ||
       /đã tiếp nhận và đối soát sự cố[\s\S]*khắc phục hoàn tất/i.test(proposedBody) ||
+      /không có thông tin (?:chính xác|liên quan)|không thể cung cấp thông tin/i.test(proposedBody) ||
+      (/Hỗ trợ kỹ thuật cho mã vé/i.test(proposedSubject || '') &&
+        !/(sập|504|500|lỗi|error|bug|server|database|mật khẩu|đăng nhập)/i.test(incomingOriginalSubject)) ||
       (/Hướng dẫn xử lý sự cố kỹ thuật/i.test(proposedSubject || '') &&
         !/(sập|504|500|lỗi|error|bug|server|database|mật khẩu|đăng nhập)/i.test(incomingOriginalSubject));
 

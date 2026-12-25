@@ -123,7 +123,10 @@ export class MailController {
     let finalSubject = subject;
     let finalHtml = html;
     let finalFromName = fromName;
-    if (body?.workflow_id === 'flow05_hitl_approval_send' && !/<(?:div|table|html|body)\b/i.test(html)) {
+    if (
+      body?.workflow_id === 'flow05_hitl_approval_send' &&
+      !/Official Resolution|Phản Hồi Xử Lý Yêu Cầu Hỗ Trợ|Approved Template/i.test(html)
+    ) {
       const ticketCode = subject.match(/\bTK-[A-Z0-9-]+\b/i)?.[0] || '';
       const dbTpl = await this.mailService.renderFromDbTemplate('TICKET_REPLY', {
         full_name: to.split('@')[0] || 'Quý khách',
