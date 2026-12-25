@@ -999,7 +999,7 @@ export default function CampaignsPage() {
             </div>
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-xs font-bold text-slate-500 mr-1">Trạng thái:</span>
-              {['ALL', 'APPROVED', 'PENDING_APPROVAL', 'DRAFT', 'REJECTED'].map((st) => (
+              {['ALL', 'APPROVED', 'PENDING_APPROVAL', 'REJECTED'].map((st) => (
                 <button
                   key={st}
                   onClick={() => setStatusFilter(st)}
@@ -1013,45 +1013,9 @@ export default function CampaignsPage() {
                     ? 'Đã Duyệt'
                     : st === 'PENDING_APPROVAL'
                     ? 'Chờ Duyệt'
-                    : st === 'DRAFT'
-                    ? 'Nháp'
                     : 'Từ Chối'}
                 </button>
               ))}
-            </div>
-          </div>
-
-          {/* Ngữ cảnh chấm điểm AI Scoring (Đối tượng & Thời gian gửi) */}
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-indigo-50/70 p-3.5 rounded-xl border border-indigo-200/80 text-xs">
-            <div className="flex items-center gap-2 font-bold text-indigo-900">
-              <Sparkles className="w-4 h-4 text-indigo-600" />
-              <span>Ngữ cảnh AI Chấm Điểm (Scoring):</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={scoreSegment}
-                onChange={(e) => setScoreSegment(e.target.value)}
-                className="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white text-xs font-semibold text-slate-700"
-              >
-                {SEGMENT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="datetime-local"
-                value={scoreScheduledAt}
-                onChange={(e) => setScoreScheduledAt(e.target.value)}
-                className="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white text-xs text-slate-700"
-              />
-              <button
-                type="button"
-                onClick={() => setScoreScheduledAt('2026-12-20T09:00')}
-                className="px-2.5 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold cursor-pointer"
-              >
-                Giờ Hành Chính (09:00)
-              </button>
             </div>
           </div>
 
@@ -1277,8 +1241,14 @@ export default function CampaignsPage() {
                         <div className="text-[11px] text-slate-400">{f.description}</div>
                       </td>
                       <td className="px-4 py-3">
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px]">
-                          {f.source_type}.{f.source_column}
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium">
+                          {f.source_type === 'CUSTOMER'
+                            ? 'Hồ sơ Khách hàng'
+                            : f.source_type === 'DEAL'
+                            ? 'Hồ sơ Báo giá'
+                            : f.source_type === 'CAMPAIGN_PARAM'
+                            ? 'Thông số Chiến dịch'
+                            : 'Hệ thống'}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-slate-600">{f.fallback_value || <span className="text-slate-300">(trống)</span>}</td>
@@ -1457,9 +1427,9 @@ export default function CampaignsPage() {
             <button
               type="submit"
               disabled={isCreatingCamp}
-              className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+              className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
             >
-              {isCreatingCamp ? 'Đang tạo & AI chấm điểm...' : '+ Tạo Chiến Dịch (Lưu DB)'}
+              {isCreatingCamp ? 'Đang tạo & AI chấm điểm...' : '+ Tạo Chiến Dịch'}
             </button>
           </form>
 
@@ -1539,22 +1509,12 @@ export default function CampaignsPage() {
                   </button>
 
                   <button
-                    onClick={() => handleExecuteCampaign(camp.id)}
-                    disabled={busyId === `exec-${camp.id}`}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>{busyId === `exec-${camp.id}` ? 'Đang gửi...' : 'Gửi Email (Backend)'}</span>
-                  </button>
-
-                  <button
                     onClick={() => handleTriggerViaN8n(camp.id)}
                     disabled={busyId === `n8n-${camp.id}`}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold transition cursor-pointer disabled:opacity-50"
-                    title="Frontend -> Backend -> n8n Pure Trigger -> Backend xử lý Template & Guardrail"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
                   >
-                    <Zap className="w-3.5 h-3.5" />
-                    <span>{busyId === `n8n-${camp.id}` ? 'Đang kích hoạt...' : 'Chạy Qua n8n Trigger'}</span>
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{busyId === `n8n-${camp.id}` ? 'Đang gửi...' : 'Gửi Email Chiến Dịch'}</span>
                   </button>
                 </div>
               </div>
@@ -1608,16 +1568,16 @@ export default function CampaignsPage() {
                       <td className="px-4 py-3">
                         {log.guardrail_status === 'PASSED' ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[11px]">
-                            <ShieldCheck className="w-3.5 h-3.5" /> PASSED
+                            <ShieldCheck className="w-3.5 h-3.5" /> An Toàn
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold text-[11px]">
-                            <ShieldAlert className="w-3.5 h-3.5" /> BLOCKED
+                            <ShieldAlert className="w-3.5 h-3.5" /> Bị Chặn
                           </span>
                         )}
                         <div className="text-[11px] text-slate-400 mt-0.5">{log.guardrail_reason}</div>
                       </td>
-                      <td className="px-4 py-3 font-mono text-[11px] text-slate-600">{log.triggered_by}</td>
+                      <td className="px-4 py-3 text-[11px] text-slate-600">{log.triggered_by}</td>
                     </tr>
                   ))
                 )}
@@ -1632,17 +1592,17 @@ export default function CampaignsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="p-4 border-b border-slate-100 bg-slate-50/60">
-              <h3 className="font-bold text-slate-900 text-sm">Danh Sách Luật Rào Chắn (Guardrails) Lưu Trong PostgreSQL</h3>
+              <h3 className="font-bold text-slate-900 text-sm">Danh Sách Quy Tắc Kiểm Duyệt An Toàn</h3>
               <p className="text-xs text-slate-500">
-                Áp dụng tự động ở cả Rào Trước (Input Prompt AI), Pre-Guardrail (tạo/duyệt mẫu), Post-Guardrail (trước khi gửi khách) và Cổng Mail Backend.
+                Tự động kiểm tra và chặn nội dung vi phạm trước khi tạo mẫu và trước khi gửi email cho khách hàng.
               </p>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                   <tr>
-                    <th className="px-4 py-3">Tên Luật</th>
-                    <th className="px-4 py-3">Loại Luật</th>
+                    <th className="px-4 py-3">Tên Quy Tắc</th>
+                    <th className="px-4 py-3">Hình Thức</th>
                     <th className="px-4 py-3">Từ Cấm / Ngưỡng</th>
                     <th className="px-4 py-3">Trạng Thái</th>
                     <th className="px-4 py-3 text-right">Thao Tác</th>
@@ -1656,8 +1616,8 @@ export default function CampaignsPage() {
                         <div className="text-[11px] text-slate-400">{rule.description}</div>
                       </td>
                       <td className="px-4 py-3">
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px]">
-                          {rule.rule_type}
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium">
+                          {rule.rule_type === 'MAX_LENGTH' ? 'Giới hạn độ dài' : 'Từ khóa cấm'}
                         </span>
                       </td>
                       <td className="px-4 py-3 font-mono text-[11px] text-rose-700 max-w-xs break-all">
