@@ -1008,7 +1008,7 @@ export default function CampaignsPage() {
           {/* Filters */}
           <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200/80">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-xs font-bold text-slate-500 mr-1">Mùa / Chiến dịch:</span>
+              <span className="text-xs font-bold text-slate-500 mr-1">Chủ đề / Dịp lễ:</span>
               {['ALL', ...HOLIDAY_CAMPAIGN_TYPES].map((ct) => (
                 <button
                   key={ct}
