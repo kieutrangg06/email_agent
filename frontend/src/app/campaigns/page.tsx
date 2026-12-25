@@ -1411,7 +1411,7 @@ export default function CampaignsPage() {
             </div>
             <div className="grid grid-cols-1 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Giá trị {`{{param1}}`}</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Nội dung ưu đãi / Thông điệp ({`{{param1}}`})</label>
                 <input
                   type="text"
                   value={campParam1}
@@ -1420,7 +1420,7 @@ export default function CampaignsPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Giá trị {`{{param2}}`}</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Thời hạn áp dụng / Ghi chú ({`{{param2}}`})</label>
                 <input
                   type="text"
                   value={campParam2}
@@ -1476,9 +1476,9 @@ export default function CampaignsPage() {
                     </h4>
                     <p className="text-xs text-slate-500 mt-0.5">
                       Template: <b className="text-slate-700">{camp.template_name}</b> &bull; Giờ hẹn:{' '}
-                      <b>{camp.scheduled_at ? new Date(camp.scheduled_at).toLocaleString('vi-VN') : 'Ngay'}</b> &bull; param1:{' '}
-                      <code className="text-indigo-600">{camp.param1_value || 'N/A'}</code> &bull; param2:{' '}
-                      <code className="text-indigo-600">{camp.param2_value || 'N/A'}</code>
+                      <b>{camp.scheduled_at ? new Date(camp.scheduled_at).toLocaleString('vi-VN') : 'Ngay'}</b> &bull; Ưu đãi:{' '}
+                      <span className="font-semibold text-rose-600">{camp.param1_value || 'Không có'}</span> &bull; Hạn áp dụng:{' '}
+                      <span className="font-semibold text-rose-600">{camp.param2_value || 'Không có'}</span>
                     </p>
                   </div>
                   {camp.ai_readiness_score !== null && camp.ai_readiness_score !== undefined && (

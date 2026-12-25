@@ -350,7 +350,7 @@ function LandingPageContent() {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Tham số động 1 <code className="text-indigo-600">{`{{param1}}`}</code>
+                  Nội dung ưu đãi / Thông điệp <code className="text-rose-600">{`{{param1}}`}</code>
                 </label>
                 <input
                   type="text"
@@ -361,7 +361,7 @@ function LandingPageContent() {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Tham số động 2 <code className="text-indigo-600">{`{{param2}}`}</code>
+                  Thời hạn áp dụng / Ghi chú <code className="text-rose-600">{`{{param2}}`}</code>
                 </label>
                 <input
                   type="text"
