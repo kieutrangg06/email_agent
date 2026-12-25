@@ -11,7 +11,7 @@ import { MailService } from '../../core/mail/mail.service';
 import { AuditService } from '../audit/audit.service';
 
 export type MarketingChannel = 'EMAIL';
-export type TemplateStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
+export type TemplateStatus = 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
 
 export interface GuardrailResult {
   passed: boolean;
@@ -66,7 +66,7 @@ export class MarketingService implements OnModuleInit {
           subject_template VARCHAR(255),
           body_template TEXT NOT NULL,
           used_fields JSONB DEFAULT '[]'::jsonb,
-          status VARCHAR(30) NOT NULL DEFAULT 'DRAFT',
+          status VARCHAR(30) NOT NULL DEFAULT 'PENDING_APPROVAL',
           ai_score INT,
           ai_content_score INT,
           ai_timing_score INT,
@@ -146,8 +146,9 @@ export class MarketingService implements OnModuleInit {
         );
       `);
 
-      // Bỏ hoàn toàn đa kênh (SMS/Zalo/Telegram): chuẩn hóa dữ liệu cũ trong DB về thuần EMAIL
+      // Bỏ hoàn toàn đa kênh (SMS/Zalo/Telegram) & gộp DRAFT sang PENDING_APPROVAL (thống nhất 1 trạng thái Chờ Duyệt)
       await this.db.query(`
+        UPDATE marketing_templates SET status = 'PENDING_APPROVAL' WHERE status = 'DRAFT';
         DELETE FROM marketing_guardrail_rules WHERE rule_code = 'SMS_MAX_320';
         UPDATE marketing_guardrail_rules SET channel_scope = 'EMAIL' WHERE channel_scope <> 'EMAIL';
         UPDATE marketing_templates
@@ -323,7 +324,7 @@ export class MarketingService implements OnModuleInit {
             'Kính gửi {{gender}} {{full_name}} ({{company_name}}),\n\nCảm ơn {{gender}} đã đồng hành cùng VKU Enterprise. Chúng tôi trân trọng gửi tới {{gender}} {{first_name}} chương trình đặc quyền VIP cho gói {{deal_name}}: {{param1}} (áp dụng đến {{param2}}).\n\nVui lòng phản hồi email này để chuyên viên giữ suất ưu đãi ngay cho quý doanh nghiệp.\nTrân trọng,\nBan Khách Hàng Doanh Nghiệp VKU Enterprise',
             '["gender","full_name","first_name","company_name","deal_name","param1","param2"]'::jsonb,
             '#7c3aed', 'VKU Enterprise', false,
-            'DRAFT', NULL, NULL, NULL, NULL,
+            'PENDING_APPROVAL', NULL, NULL, NULL, NULL,
             NULL, false, '[]'::jsonb, NULL, NULL, 'Quản trị viên Hệ thống'
           );
         `);
@@ -952,7 +953,7 @@ Chỉ trả về JSON: {"safe": boolean, "issues": ["lý do ngắn bằng tiến
          used_fields, status, guardrail_passed, guardrail_issues,
          brand_color, logo_url, company_name, is_default, created_by, updated_at
        )
-       VALUES ($1, 'EMAIL', $2, $3, $4, $5::jsonb, 'DRAFT', $6, $7::jsonb, $8, $9, $10, FALSE, $11, NOW())
+       VALUES ($1, 'EMAIL', $2, $3, $4, $5::jsonb, 'PENDING_APPROVAL', $6, $7::jsonb, $8, $9, $10, FALSE, $11, NOW())
        RETURNING *;`,
       [
         dto.name.trim(),
@@ -1501,7 +1502,7 @@ Tệp đối tượng nhận: ${segment} (${audienceLabel})`,
     }
 
     const totalScore = Math.round(contentScore * 0.45 + timingScore * 0.25 + audienceScore * 0.3);
-    const nextStatus = tpl.status === 'DRAFT' ? 'PENDING_APPROVAL' : tpl.status;
+    const nextStatus = tpl.status;
 
     const updated = await this.db.query(
       `UPDATE marketing_templates

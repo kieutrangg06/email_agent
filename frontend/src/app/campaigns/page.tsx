@@ -51,7 +51,7 @@ interface MarketingTemplate {
   logo_url?: string | null;
   company_name?: string | null;
   is_default?: boolean;
-  status: 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
+  status: 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
   ai_score: number | null;
   ai_content_score: number | null;
   ai_timing_score: number | null;
@@ -497,7 +497,7 @@ export default function CampaignsPage() {
         return;
       }
       setShowTplModal(false);
-      showToast(editingTplId ? 'Đã cập nhật Template (chuyển về Chờ duyệt lại)!' : 'Đã lưu Template Email mới ở trạng thái Nháp!');
+      showToast(editingTplId ? 'Đã cập nhật Template (chuyển về Chờ duyệt lại)!' : 'Đã lưu Template Email mới (Chờ Admin duyệt)!');
       await fetchAll();
     } finally {
       setIsSavingTpl(false);
@@ -999,7 +999,7 @@ export default function CampaignsPage() {
             </div>
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-xs font-bold text-slate-500 mr-1">Trạng thái:</span>
-              {['ALL', 'APPROVED', 'PENDING_APPROVAL', 'DRAFT', 'REJECTED'].map((st) => (
+              {['ALL', 'APPROVED', 'PENDING_APPROVAL', 'REJECTED'].map((st) => (
                 <button
                   key={st}
                   onClick={() => setStatusFilter(st)}
@@ -1013,8 +1013,6 @@ export default function CampaignsPage() {
                     ? 'Đã Duyệt'
                     : st === 'PENDING_APPROVAL'
                     ? 'Chờ Duyệt'
-                    : st === 'DRAFT'
-                    ? 'Nháp'
                     : 'Từ Chối'}
                 </button>
               ))}
