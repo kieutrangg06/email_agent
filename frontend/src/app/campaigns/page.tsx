@@ -169,7 +169,6 @@ const HOLIDAY_CAMPAIGN_TYPES = [
 const SEGMENT_OPTIONS = [
   { value: 'ALL', label: 'Tất cả khách hàng CRM' },
   { value: 'VIP_80', label: 'Khách VIP tiềm năng (>= 80 điểm)' },
-  { value: 'QUOTED', label: 'Khách đang báo giá' },
 ];
 
 const SEGMENT_LABELS: Record<string, string> = Object.fromEntries(
