@@ -544,13 +544,25 @@ export default function CampaignsPage() {
     }
   };
 
+  const toIsoScheduledAt = (raw?: string) => {
+    const s = String(raw || '').trim();
+    if (!s) return undefined;
+    if (/[zZ]$|[+-]\d{2}:\d{2}$/.test(s)) return s;
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? s : d.toISOString();
+  };
+
   const handleScoreTemplate = async (id: number) => {
     setBusyId(`score-${id}`);
     try {
       const res = await fetch(`${API_BASE_URL}/api/v1/marketing/templates/${id}/score`, {
         method: 'POST',
         headers: getAuthHeaders(true),
-        body: JSON.stringify({ target_segment: scoreSegment, scheduled_at: scoreScheduledAt, ai_engine: aiEngineMode }),
+        body: JSON.stringify({
+          target_segment: scoreSegment,
+          scheduled_at: toIsoScheduledAt(scoreScheduledAt),
+          ai_engine: aiEngineMode,
+        }),
       });
       if (!res.ok) {
         await handleApiError(res, 'Lỗi chấm điểm AI.');
@@ -732,7 +744,7 @@ export default function CampaignsPage() {
           campaign_type: tpl?.campaign_type || 'PROMOTION',
           template_id: Number(campTemplateId),
           target_segment: campSegment,
-          scheduled_at: campSchedule,
+          scheduled_at: toIsoScheduledAt(campSchedule),
           param1_value: campParam1,
           param2_value: campParam2,
           custom_params: campCustomParams,
@@ -1538,7 +1550,11 @@ export default function CampaignsPage() {
                     </h4>
                     <p className="text-xs text-slate-500 mt-0.5">
                       Template: <b className="text-slate-700">{camp.template_name}</b> &bull; Giờ hẹn:{' '}
-                      <b>{camp.scheduled_at ? new Date(camp.scheduled_at).toLocaleString('vi-VN') : 'Ngay'}</b> &bull; Ưu đãi:{' '}
+                      <b>
+                        {camp.scheduled_at
+                          ? new Date(camp.scheduled_at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
+                          : 'Ngay'}
+                      </b> &bull; Ưu đãi:{' '}
                       <span className="font-semibold text-rose-600">{camp.param1_value || 'Không có'}</span> &bull; Hạn áp dụng:{' '}
                       <span className="font-semibold text-rose-600">{camp.param2_value || 'Không có'}</span>
                     </p>
