@@ -1141,11 +1141,8 @@ export default function CampaignsPage() {
                       </div>
                       {tpl.ai_score !== null && (
                         <div className="flex items-center gap-1.5 text-xs">
-                          <span className="font-black text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
-                            AI Score: {tpl.ai_score}/100
-                          </span>
-                          <span className="text-[11px] text-slate-500">
-                            (ND:{tpl.ai_content_score} &bull; Giờ:{tpl.ai_timing_score} &bull; Tệp:{tpl.ai_audience_score})
+                          <span className="font-black text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-full">
+                            AI Nội Dung: {tpl.ai_content_score ?? tpl.ai_score}/100
                           </span>
                         </div>
                       )}
