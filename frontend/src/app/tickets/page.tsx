@@ -940,14 +940,6 @@ export default function TicketsPage() {
                         </td>
 
                         <td className="py-3.5 px-4 text-right space-x-1" onClick={(e) => e.stopPropagation()}>
-                          {t.status !== 'RESOLVED' && (
-                            <button
-                              onClick={() => handleResolveTicket(t.ticket_code)}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 font-semibold text-[11px] transition"
-                            >
-                              Hoàn Thành
-                            </button>
-                          )}
                           <button
                             onClick={() => setSelectedTicket(t)}
                             className="px-2.5 py-1 rounded-lg bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200 font-medium text-[11px] transition"
