@@ -999,7 +999,7 @@ export default function CampaignsPage() {
             </div>
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-xs font-bold text-slate-500 mr-1">Trạng thái:</span>
-              {['ALL', 'APPROVED', 'PENDING_APPROVAL', 'REJECTED'].map((st) => (
+              {['ALL', 'APPROVED', 'PENDING_APPROVAL', 'DRAFT', 'REJECTED'].map((st) => (
                 <button
                   key={st}
                   onClick={() => setStatusFilter(st)}
@@ -1013,6 +1013,8 @@ export default function CampaignsPage() {
                     ? 'Đã Duyệt'
                     : st === 'PENDING_APPROVAL'
                     ? 'Chờ Duyệt'
+                    : st === 'DRAFT'
+                    ? 'Nháp'
                     : 'Từ Chối'}
                 </button>
               ))}
@@ -1907,7 +1909,7 @@ export default function CampaignsPage() {
                   <button
                     type="submit"
                     disabled={isSavingTpl}
-                    className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                    className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                   >
                     {isSavingTpl ? 'Đang lưu...' : 'Lưu Template Vào DB'}
                   </button>
