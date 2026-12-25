@@ -1446,17 +1446,26 @@ Trả về JSON: {"executive_summary": "string", "recommendations": ["string"]}`
     const fullText = `${subject} ${body}`;
 
     const systemPrompt = `Bạn là Agent 4 (AI Email-to-CRM Agent) tại Backend.
-Bóc tách thông tin khách hàng tiềm năng B2B từ email. Trả về JSON: {"extracted_name": "string", "extracted_phone": "string", "extracted_company": "string", "extracted_budget": number, "solution_need": "string"}`;
-    const userPrompt = `From: ${dto?.sender_email || ''}\nSubject: ${subject}\nBody: ${body}`;
+Hãy bóc tách thông tin thực tế của khách hàng tiềm năng B2B từ nội dung email (không được trả về chữ "string" hay tên kiểu dữ liệu; nếu không có thì để chuỗi rỗng "").
+Chỉ trả về JSON hợp lệ với các khóa: {"extracted_name": "", "extracted_phone": "", "extracted_company": "", "extracted_budget": 0, "solution_need": ""}`;
+    const userPrompt = `From: ${dto?.sender_name || ''} <${dto?.sender_email || ''}>\nSubject: ${subject}\nBody: ${body}`;
 
     const ai = await this.callCloudOrLocalAiJson(systemPrompt, userPrompt);
+    const cleanStr = (v: any): string => {
+      const s = String(v ?? '').trim();
+      if (!s || ['string', 'null', 'undefined', 'n/a', 'none', 'không có', 'chưa rõ'].includes(s.toLowerCase())) {
+        return '';
+      }
+      return s;
+    };
     const phoneMatch = fullText.match(/(?:\+84|0)(?:3|5|7|8|9)\d{8}/);
+    const companyMatch = fullText.match(/(?:tập đoàn|công ty(?:\s+(?:tnhh|cp|cổ phần))?)\s+[^\n,.]+/i);
     const result = {
-      extracted_name: String(ai.parsed?.extracted_name || dto?.sender_name || 'Khách hàng tiềm năng'),
-      extracted_phone: String(ai.parsed?.extracted_phone || (phoneMatch ? phoneMatch[0] : '')),
-      extracted_company: String(ai.parsed?.extracted_company || 'Doanh nghiệp đối tác'),
-      extracted_budget: Number(ai.parsed?.extracted_budget || (fullText.includes('250') ? 250000000 : 50000000)),
-      solution_need: String(ai.parsed?.solution_need || subject),
+      extracted_name: cleanStr(ai.parsed?.extracted_name) || cleanStr(dto?.sender_name) || 'Khách hàng tiềm năng',
+      extracted_phone: cleanStr(ai.parsed?.extracted_phone) || (phoneMatch ? phoneMatch[0] : ''),
+      extracted_company: cleanStr(ai.parsed?.extracted_company) || (companyMatch ? companyMatch[0].trim() : 'Doanh nghiệp đối tác'),
+      extracted_budget: Number(ai.parsed?.extracted_budget) || (fullText.includes('250') ? 250000000 : 50000000),
+      solution_need: cleanStr(ai.parsed?.solution_need) || subject,
     };
     return this.wrapN8nAiOutput(result, ai.engine);
   }
