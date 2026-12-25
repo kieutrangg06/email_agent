@@ -1313,7 +1313,7 @@ export default function TicketsPage() {
                   type="button"
                   onClick={() => {
                     setCustName('Công ty CP Phần Mềm VKU');
-                    setCustEmail('ngoctran.170770@gmail.com');
+                    setCustEmail('trangltk.24it@vku.udn.vn');
                     setCustSubject('[GỬI HÓA ĐƠN VAT] Quyết toán chi phí phần mềm HD-2026-001');
                     setCustBody('Kính gửi bộ phận kế toán, Công ty CP Phần Mềm VKU gửi hóa đơn số HD-2026-001: Tiền hàng 10.000.000 đ, thuế VAT 1.000.000 đ, tổng thanh toán là 11.000.000 đ.');
                     setCustAttachmentName('hoa_don_vat_001.pdf');
