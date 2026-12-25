@@ -227,6 +227,7 @@ export default function CampaignsPage() {
 
   // New Campaign State
   const [campName, setCampName] = useState('');
+  const [campOccasion, setCampOccasion] = useState('ALL');
   const [campTemplateId, setCampTemplateId] = useState<number | ''>('');
   const [campSegment, setCampSegment] = useState('ALL');
   const [campParam1, setCampParam1] = useState('Ưu đãi 15% khách hàng thân thiết');
@@ -335,6 +336,28 @@ export default function CampaignsPage() {
     ['ADMIN', 'MANAGER'].includes(String(authUser?.role || 'ADMIN').toUpperCase());
 
   const approvedTemplates = templates.filter((t) => t.status === 'APPROVED');
+  const marketingApprovedTemplates = approvedTemplates.filter((t) =>
+    HOLIDAY_CAMPAIGN_TYPES.includes(t.campaign_type),
+  );
+  const occasionTemplates = (
+    campOccasion === 'ALL'
+      ? marketingApprovedTemplates
+      : marketingApprovedTemplates.filter((t) => t.campaign_type === campOccasion)
+  ).sort((a, b) => Number(Boolean(b.is_default)) - Number(Boolean(a.is_default)));
+
+  const handleCampOccasionChange = (val: string) => {
+    setCampOccasion(val);
+    const matches = (
+      val === 'ALL'
+        ? marketingApprovedTemplates
+        : marketingApprovedTemplates.filter((t) => t.campaign_type === val)
+    ).sort((a, b) => Number(Boolean(b.is_default)) - Number(Boolean(a.is_default)));
+    if (matches.length > 0) {
+      setCampTemplateId(matches[0].id);
+    } else {
+      setCampTemplateId('');
+    }
+  };
   const customCampaignFields = dynamicFields.filter(
     (f) => f.source_type === 'CAMPAIGN_PARAM' && !['param1', 'param2'].includes(f.field_key),
   );
@@ -1371,17 +1394,41 @@ export default function CampaignsPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Chọn Template Email đã duyệt (APPROVED)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Chọn Chủ đề / Dịp lễ</label>
+              <select
+                value={campOccasion}
+                onChange={(e) => handleCampOccasionChange(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:border-rose-500"
+              >
+                <option value="ALL">-- Tất cả dịp lễ ({marketingApprovedTemplates.length} mẫu) --</option>
+                {HOLIDAY_CAMPAIGN_TYPES.map((ct) => {
+                  const count = marketingApprovedTemplates.filter((t) => t.campaign_type === ct).length;
+                  return (
+                    <option key={ct} value={ct}>
+                      {CAMPAIGN_TYPE_LABELS[ct] || ct} ({count} mẫu)
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Mẫu Email ({campOccasion === 'ALL' ? 'tự ưu tiên mẫu Mặc định' : 'tự chọn Mặc định của dịp'})
+              </label>
               <select
                 required
                 value={campTemplateId}
                 onChange={(e) => setCampTemplateId(e.target.value ? Number(e.target.value) : '')}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:border-blue-500"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:border-rose-500"
               >
-                <option value="">-- Chọn mẫu đã được duyệt ({approvedTemplates.length} mẫu) --</option>
-                {approvedTemplates.map((t) => (
+                <option value="">
+                  {occasionTemplates.length === 0
+                    ? '-- Chưa có mẫu đã duyệt cho dịp này --'
+                    : `-- Chọn mẫu (${occasionTemplates.length} mẫu) --`}
+                </option>
+                {occasionTemplates.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.is_default ? '★ ' : ''}#{t.id} {t.name} (AI: {t.ai_score || 90}đ)
+                    {t.is_default ? '★ Mặc định: ' : ''}#{t.id} {t.name} (AI: {t.ai_content_score ?? t.ai_score ?? 90}đ)
                   </option>
                 ))}
               </select>
@@ -1411,21 +1458,21 @@ export default function CampaignsPage() {
             </div>
             <div className="grid grid-cols-1 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Nội dung ưu đãi / Thông điệp ({`{{param1}}`})</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Nội dung ưu đãi / Thông điệp</label>
                 <input
                   type="text"
                   value={campParam1}
                   onChange={(e) => setCampParam1(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-rose-500"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Thời hạn áp dụng / Ghi chú ({`{{param2}}`})</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Thời hạn áp dụng / Ghi chú</label>
                 <input
                   type="text"
                   value={campParam2}
                   onChange={(e) => setCampParam2(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-rose-500"
                 />
               </div>
               {customCampaignFields.map((cf) => (
