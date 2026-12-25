@@ -1251,7 +1251,31 @@ Chỉ trả về JSON: {"safe": boolean, "issues": ["lý do ngắn bằng tiến
       },
     };
 
-    const fallbackChosen = presetMap[type] || presetMap.FOLLOW_UP;
+    const holidayTitleMap: Record<string, string> = {
+      TET_NGUYEN_DAN: 'Tết Nguyên Đán Cổ Truyền',
+      NEW_YEAR: 'Tết Dương Lịch',
+      THAN_TAI_10_1: 'Ngày Vía Thần Tài (Mùng 10 Tết)',
+      VALENTINE_14_2: 'Lễ Tình Nhân (14/2)',
+      WOMENS_DAY_8_3: 'Ngày Quốc Tế Phụ Nữ (8/3)',
+      HUNG_VUONG: 'Ngày Giỗ Tổ Hùng Vương (10/3 ÂL)',
+      REUNIFICATION_30_4: 'Ngày Giải Phóng Miền Nam (30/4)',
+      LABOR_DAY_1_5: 'Ngày Quốc Tế Lao Động (1/5)',
+      CHILDRENS_DAY_1_6: 'Ngày Quốc Tế Thiếu Nhi (1/6)',
+      MID_AUTUMN: 'Tết Trung Thu Đoàn Viên',
+      DOANH_NHAN_13_10: 'Ngày Doanh Nhân Việt Nam (13/10)',
+      VN_WOMENS_DAY_20_10: 'Ngày Phụ Nữ Việt Nam (20/10)',
+      TEACHERS_DAY_20_11: 'Ngày Nhà Giáo Việt Nam (20/11)',
+    };
+
+    const holidayName = holidayTitleMap[type];
+    const fallbackChosen =
+      presetMap[type] ||
+      (holidayName
+        ? {
+            subject: `[${companyName}] Chúc mừng ${holidayName} tới {{gender}} {{first_name}} & {{company_name}}`,
+            body: `Kính gửi {{gender}} {{full_name}} ({{company_name}}),\n\nNhân dịp ${holidayName}, ${companyName} trân trọng gửi lời chúc sức khỏe, bình an và thành công tới {{gender}} {{first_name}} cùng gia đình và quý công ty.\n\nTri ân sự đồng hành của quý khách, chúng tôi gửi tặng chương trình ưu đãi đặc biệt {{param1}} áp dụng đến {{param2}}.\n\nTrân trọng,\nĐội ngũ Chăm sóc Khách hàng ${companyName}`,
+          }
+        : presetMap.FOLLOW_UP);
 
     const llmRes = await this.callMarketingLlmJson(
       `Bạn là chuyên viên soạn Template Email Marketing cho doanh nghiệp "${companyName}".

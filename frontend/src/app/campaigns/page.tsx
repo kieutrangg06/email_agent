@@ -121,8 +121,20 @@ interface GuardrailRule {
 }
 
 const CAMPAIGN_TYPE_LABELS: Record<string, string> = {
-  CHRISTMAS: 'Giáng Sinh',
-  NEW_YEAR: 'Chúc Mừng Năm Mới',
+  TET_NGUYEN_DAN: 'Tết Nguyên Đán',
+  NEW_YEAR: 'Tết Dương Lịch (1/1)',
+  THAN_TAI_10_1: 'Ngày Vía Thần Tài (10/1 ÂL)',
+  VALENTINE_14_2: 'Lễ Tình Nhân (14/2)',
+  WOMENS_DAY_8_3: 'Quốc Tế Phụ Nữ (8/3)',
+  HUNG_VUONG: 'Giỗ Tổ Hùng Vương (10/3 ÂL)',
+  REUNIFICATION_30_4: 'Giải Phóng Miền Nam (30/4)',
+  LABOR_DAY_1_5: 'Quốc Tế Lao Động (1/5)',
+  CHILDRENS_DAY_1_6: 'Quốc Tế Thiếu Nhi (1/6)',
+  MID_AUTUMN: 'Tết Trung Thu',
+  DOANH_NHAN_13_10: 'Ngày Doanh Nhân VN (13/10)',
+  VN_WOMENS_DAY_20_10: 'Phụ Nữ Việt Nam (20/10)',
+  TEACHERS_DAY_20_11: 'Nhà Giáo Việt Nam (20/11)',
+  CHRISTMAS: 'Giáng Sinh (25/12)',
   HEALTH_CARE: 'Chăm Sóc Sức Khỏe',
   FOLLOW_UP: 'Chăm Sóc Báo Giá',
   PROMOTION: 'Ưu Đãi / Khuyến Mãi',
@@ -133,6 +145,26 @@ const CAMPAIGN_TYPE_LABELS: Record<string, string> = {
   INVOICE_ALERT: 'Hệ Thống: Đối Soát Hóa Đơn',
   EXEC_DIGEST: 'Hệ Thống: Báo Cáo 24H',
 };
+
+const HOLIDAY_CAMPAIGN_TYPES = [
+  'TET_NGUYEN_DAN',
+  'NEW_YEAR',
+  'THAN_TAI_10_1',
+  'VALENTINE_14_2',
+  'WOMENS_DAY_8_3',
+  'HUNG_VUONG',
+  'REUNIFICATION_30_4',
+  'LABOR_DAY_1_5',
+  'CHILDRENS_DAY_1_6',
+  'MID_AUTUMN',
+  'DOANH_NHAN_13_10',
+  'VN_WOMENS_DAY_20_10',
+  'TEACHERS_DAY_20_11',
+  'CHRISTMAS',
+  'HEALTH_CARE',
+  'FOLLOW_UP',
+  'PROMOTION',
+];
 
 const SEGMENT_OPTIONS = [
   { value: 'ALL', label: 'Tất cả khách hàng CRM (ALL)' },
@@ -953,7 +985,7 @@ export default function CampaignsPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200/80">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-xs font-bold text-slate-500 mr-1">Mùa / Chiến dịch:</span>
-              {['ALL', 'CHRISTMAS', 'NEW_YEAR', 'HEALTH_CARE', 'FOLLOW_UP', 'PROMOTION'].map((ct) => (
+              {['ALL', ...HOLIDAY_CAMPAIGN_TYPES].map((ct) => (
                 <button
                   key={ct}
                   onClick={() => setTypeFilter(ct)}
@@ -1743,24 +1775,24 @@ export default function CampaignsPage() {
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Loại chiến dịch / Mùa</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Loại chiến dịch / Lễ Tết Việt Nam</label>
                 <select
                   value={tplType}
                   onChange={(e) => setTplType(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
                 >
-                  <option value="CHRISTMAS">Giáng Sinh (CHRISTMAS)</option>
-                  <option value="NEW_YEAR">Chúc Mừng Năm Mới (NEW_YEAR)</option>
-                  <option value="HEALTH_CARE">Chăm Sóc Sức Khỏe Định Kỳ (HEALTH_CARE)</option>
-                  <option value="FOLLOW_UP">Chăm Sóc Báo Giá (FOLLOW_UP)</option>
-                  <option value="PROMOTION">Ưu Đãi / Khuyến Mãi (PROMOTION)</option>
+                  {HOLIDAY_CAMPAIGN_TYPES.map((ct) => (
+                    <option key={ct} value={ct}>
+                      {CAMPAIGN_TYPE_LABELS[ct] || ct} ({ct})
+                    </option>
+                  ))}
                 </select>
               </div>
 
               <div className="flex items-end gap-2">
                 <div className="flex-1">
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Mục tiêu ngắn (có Rào Trước Input Guardrail chặn yêu cầu sai sự thật / phá thương hiệu)
+                    Mục tiêu chiến dịch (Tự động kiểm duyệt nội dung an toàn)
                   </label>
                   <input
                     type="text"
