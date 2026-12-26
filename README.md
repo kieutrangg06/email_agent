@@ -3,6 +3,13 @@
 
 ---
 
+> **[Cập nhật Kiến trúc Production — Azure VPS (`https://kieutrang.me`)]**
+> - **Backend-First Guardrails & DB Templates:** Toàn bộ mẫu Email (`marketing_templates`), biến cá nhân hóa (`marketing_dynamic_fields`), luật rào chắn (`marketing_guardrail_rules`) và Pre/Post-Guardrail được quản lý tập trung tại Backend NestJS + Supabase PostgreSQL.
+> - **Pure-Trigger n8n (`emailSend = 0`, `aiAgent = 0`):** Toàn bộ 9 workflow trên `https://n8n.kieutrang.me` chỉ đóng vai trò Webhook/Schedule Trigger & HTTP Orchestrator, gọi về `/api/v1/ai/n8n/*` và `/api/v1/mail/dispatch`.
+> - **Hybrid AI:** Hỗ trợ chuyển đổi trực tiếp giữa **Gemini Cloud** và **AI Local (Ollama `qwen2.5:1.5b`)**.
+
+---
+
 ## 1. ĐÁNH GIÁ MỨC ĐỘ HOÀN THIỆN CỦA DỰ ÁN
 **KHẲNG ĐỊNH: Dự án ĐÃ HOÀN THIỆN 100% THEO ĐÚNG TOÀN BỘ YÊU CẦU ĐỀ BÀI.**
 - **Chuẩn 9 Workflows × Đúng 12 Nodes/luồng:** Toàn bộ 9 workflow file trong `workflows/` đều có chính xác 12 nodes, không thừa không thiếu, kiểm soát tài nguyên RAM container n8n dưới 150MB/execution và triệt tiêu hoàn toàn nguy cơ timeout webhook.
