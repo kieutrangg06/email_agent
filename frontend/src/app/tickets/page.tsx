@@ -1282,8 +1282,8 @@ export default function TicketsPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setCustName('Lê Thị Kiều Trang');
-                    setCustEmail('trangltk.24it@vku.udn.vn');
+                    setCustName('Nhi Lê');
+                    setCustEmail('nhilee2305@gmail.com');
                     setCustSubject('[SỰ CỐ KHẨN CẤP] Cổng đăng ký học phần DACS4 VKU bị lỗi 504');
                     setCustBody('Kính gửi ban kỹ thuật, toàn bộ sinh viên không thể truy cập đăng ký môn học, máy chủ báo lỗi 504 Gateway Timeout. Đề nghị can thiệp ngay lập tức!');
                     handleClearFile();
@@ -1330,7 +1330,7 @@ export default function TicketsPage() {
                   type="button"
                   onClick={() => {
                     setCustName('Công ty Thiết Bị An Phát');
-                    setCustEmail('trangltk.24it@vku.udn.vn');
+                    setCustEmail('mymyhmy2345@gmail.com');
                     setCustSubject('[GỬI HÓA ĐƠN VAT] Đối soát chi phí bảo trì hệ thống HD-AUDIT-002');
                     setCustBody('Kính gửi bộ phận kế toán, đơn vị gửi hóa đơn đối soát HD-AUDIT-002: Tiền hàng 10.000.000 đ, thuế VAT 1.000.000 đ, tổng thanh toán là 15.000.000 đ (Đề nghị kiểm toán xác minh số dư lệch 4 triệu).');
                     setCustAttachmentName('hoa_don_doi_soat.pdf');
@@ -1346,8 +1346,8 @@ export default function TicketsPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setCustName('Nguyễn Thị Thảo');
-                    setCustEmail('trangltk.24it@vku.udn.vn');
+                    setCustName('Bảo Hoàng');
+                    setCustEmail('baoh24013@gmail.com');
                     setCustSubject('[HỎI THỦ TỤC] Hướng dẫn làm lại thẻ từ và đăng ký gửi xe máy');
                     setCustBody('Kính gửi phòng Hành chính - Tổng hợp, tôi là nhân viên mới muốn xin hướng dẫn thủ tục làm lại thẻ từ ra vào tòa nhà và đăng ký biển số xe tại tầng hầm. Trân trọng cảm ơn!');
                     handleClearFile();
