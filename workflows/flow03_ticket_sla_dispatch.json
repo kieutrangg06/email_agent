@@ -197,7 +197,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  toEmail: ($json.agent_email || \"leb400509@gmail.com\"),\n  subject: (\"[GIAO VÉ \" + ($json.priority || \"P3\") + \"] \" + ($json.ticket_code || \"\") + \" - \" + ($json.title || \"\")),\n  template_type: \"TICKET_ALERT\",\n  template_vars: {\n    priority: ($json.priority || \"P3 - Medium\"),\n    email: ($json.customer_email || $json.sender_email || \"\"),\n    ticket_code: ($json.ticket_code || \"\"),\n    assigned_to: ($json.assigned_to || \"Kỹ thuật viên\"),\n    param1: ($json.title || \"\"),\n    param2: ($json.summary || $json.description || \"\")\n  },\n  workflow_id: \"flow03_ticket_sla_dispatch\",\n  event_type: \"N8N_TRIGGER_BACKEND_MAIL\"\n}) }}",
+        "jsonBody": "={{ JSON.stringify((() => { const d = $('5. Least-Busy Load Balancer Code').first().json; return {\n  toEmail: (d.agent_email || \"leb400509@gmail.com\"),\n  subject: (\"[GIAO VÉ \" + (d.priority || \"P3\") + \"] \" + (d.ticket_code || \"\") + \" - \" + (d.title || \"\")),\n  template_type: \"TICKET_ALERT\",\n  template_vars: {\n    priority: (d.priority || \"P3 - Medium\"),\n    email: (d.customer_email || d.sender_email || \"\"),\n    ticket_code: (d.ticket_code || \"\"),\n    assigned_to: (d.assigned_to || \"Kỹ thuật viên\"),\n    param1: (d.title || \"\"),\n    param2: (d.summary || d.description || \"\")\n  },\n  workflow_id: \"flow03_ticket_sla_dispatch\",\n  event_type: \"N8N_TRIGGER_BACKEND_MAIL\"\n}; })()) }}",
         "options": {}
       }
     },

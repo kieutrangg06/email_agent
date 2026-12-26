@@ -219,10 +219,16 @@ export default function CampaignsPage() {
   const [isSavingTpl, setIsSavingTpl] = useState(false);
   const [liveGuardrail, setLiveGuardrail] = useState<{ passed: boolean; issues: string[] } | null>(null);
 
+  const getCurrentLocalDateTimeInput = () => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  };
+
   // Context for Admin AI Scoring (timing + audience)
   const [scoreSegment, setScoreSegment] = useState('VIP_80');
   const [aiEngineMode, setAiEngineMode] = useState<'gemini_n8n' | 'qwen_self_hosted'>('gemini_n8n');
-  const [scoreScheduledAt, setScoreScheduledAt] = useState('2026-12-20T09:00');
+  const [scoreScheduledAt, setScoreScheduledAt] = useState(() => getCurrentLocalDateTimeInput());
 
   // New Dynamic Field State
   const [newFieldKey, setNewFieldKey] = useState('');
@@ -238,7 +244,7 @@ export default function CampaignsPage() {
   const [campParam1, setCampParam1] = useState('Ưu đãi 15% khách hàng thân thiết');
   const [campParam2, setCampParam2] = useState('31/12/2026');
   const [campCustomParams, setCampCustomParams] = useState<Record<string, string>>({});
-  const [campSchedule, setCampSchedule] = useState('2026-12-20T09:00');
+  const [campSchedule, setCampSchedule] = useState(() => getCurrentLocalDateTimeInput());
   const [isCreatingCamp, setIsCreatingCamp] = useState(false);
 
   // Preview Modal State
@@ -544,13 +550,25 @@ export default function CampaignsPage() {
     }
   };
 
+  const toIsoScheduledAt = (raw?: string) => {
+    const s = String(raw || '').trim();
+    if (!s) return undefined;
+    if (/[zZ]$|[+-]\d{2}:\d{2}$/.test(s)) return s;
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? s : d.toISOString();
+  };
+
   const handleScoreTemplate = async (id: number) => {
     setBusyId(`score-${id}`);
     try {
       const res = await fetch(`${API_BASE_URL}/api/v1/marketing/templates/${id}/score`, {
         method: 'POST',
         headers: getAuthHeaders(true),
-        body: JSON.stringify({ target_segment: scoreSegment, scheduled_at: scoreScheduledAt, ai_engine: aiEngineMode }),
+        body: JSON.stringify({
+          target_segment: scoreSegment,
+          scheduled_at: toIsoScheduledAt(scoreScheduledAt),
+          ai_engine: aiEngineMode,
+        }),
       });
       if (!res.ok) {
         await handleApiError(res, 'Lỗi chấm điểm AI.');
@@ -721,6 +739,10 @@ export default function CampaignsPage() {
       showToast('Vui lòng nhập tên chiến dịch và chọn 1 Template đã được Admin duyệt.');
       return;
     }
+    if (campSchedule && new Date(campSchedule).getTime() < Date.now() - 5 * 60 * 1000) {
+      showToast('Thời gian gửi dự kiến phải từ hiện tại trở về tương lai.');
+      return;
+    }
     setIsCreatingCamp(true);
     try {
       const tpl = approvedTemplates.find((t) => t.id === Number(campTemplateId));
@@ -732,7 +754,7 @@ export default function CampaignsPage() {
           campaign_type: tpl?.campaign_type || 'PROMOTION',
           template_id: Number(campTemplateId),
           target_segment: campSegment,
-          scheduled_at: campSchedule,
+          scheduled_at: toIsoScheduledAt(campSchedule),
           param1_value: campParam1,
           param2_value: campParam2,
           custom_params: campCustomParams,
@@ -1466,6 +1488,7 @@ export default function CampaignsPage() {
               <label className="block text-xs font-semibold text-slate-700 mb-1">Thời gian gửi dự kiến</label>
               <input
                 type="datetime-local"
+                min={getCurrentLocalDateTimeInput()}
                 value={campSchedule}
                 onChange={(e) => setCampSchedule(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500"
@@ -1538,7 +1561,11 @@ export default function CampaignsPage() {
                     </h4>
                     <p className="text-xs text-slate-500 mt-0.5">
                       Template: <b className="text-slate-700">{camp.template_name}</b> &bull; Giờ hẹn:{' '}
-                      <b>{camp.scheduled_at ? new Date(camp.scheduled_at).toLocaleString('vi-VN') : 'Ngay'}</b> &bull; Ưu đãi:{' '}
+                      <b>
+                        {camp.scheduled_at
+                          ? new Date(camp.scheduled_at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
+                          : 'Ngay'}
+                      </b> &bull; Ưu đãi:{' '}
                       <span className="font-semibold text-rose-600">{camp.param1_value || 'Không có'}</span> &bull; Hạn áp dụng:{' '}
                       <span className="font-semibold text-rose-600">{camp.param2_value || 'Không có'}</span>
                     </p>

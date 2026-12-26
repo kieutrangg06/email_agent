@@ -124,10 +124,33 @@ export class MailService {
       const tpl = res.rows?.[0];
       if (!tpl) return null;
 
+      const sanitizeVar = (rawVal: string, key: string): string => {
+        let s = String(rawVal || '')
+          .replace(/<br\s*\/?>/gi, '\n')
+          .replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n')
+          .replace(/<hr\s*\/?>/gi, '\n')
+          .replace(/<[^>]+>/g, '')
+          .replace(/&nbsp;/gi, ' ')
+          .replace(/&amp;/gi, '&')
+          .replace(/&lt;/gi, '<')
+          .replace(/&gt;/gi, '>')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
+
+        if (campaignType === 'TICKET_REPLY' && key === 'param2') {
+          s = s
+            .replace(/^\s*(Kính gửi[^\n]*,?|Chào bạn[^\n]*,?|Xin chào[^\n]*,?)\s*\n+/i, '')
+            .replace(/\n*\s*Trân trọng,?\s*\n+\s*(Enterprise Support Team|Đội ngũ Hỗ trợ[^\n]*)\s*$/i, '')
+            .trim();
+        }
+        return s;
+      };
+
       const interpolate = (raw: string | null) =>
         String(raw || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, k) => {
-          const val = contextMap[String(k).toLowerCase()];
-          return val !== undefined ? val : '';
+          const lowerKey = String(k).toLowerCase();
+          const val = contextMap[lowerKey];
+          return val !== undefined ? sanitizeVar(val, lowerKey) : '';
         });
 
       const subject = interpolate(tpl.subject_template).trim();

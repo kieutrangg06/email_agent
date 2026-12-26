@@ -1456,10 +1456,11 @@ QUY TẮC:
     let isBadNightTime = false;
     let scheduledHourLabel = 'Giờ hành chính mặc định';
     if (context?.scheduled_at) {
-      const dt = new Date(context.scheduled_at);
+      const dt = this.parseVietnamDateTime(context.scheduled_at);
       if (!isNaN(dt.getTime())) {
-        const hour = dt.getHours();
-        scheduledHourLabel = `${dt.toLocaleDateString('vi-VN')} ${String(hour).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+        const vn = this.getVietnamTimeParts(dt);
+        const hour = vn.hour;
+        scheduledHourLabel = vn.label;
         if (hour >= 8 && hour <= 17) {
           timingScore = 94;
           notes.push(`Giờ hẹn (${scheduledHourLabel}) nằm trong khung giờ hành chính, tỷ lệ mở thư cao.`);
@@ -1816,7 +1817,10 @@ Tệp đối tượng nhận: ${segment} (${audienceLabel})`,
       );
     }
 
-    const scheduledAt = dto.scheduled_at ? new Date(dto.scheduled_at) : new Date();
+    const scheduledAt = this.parseVietnamDateTime(dto.scheduled_at);
+    if (isNaN(scheduledAt.getTime()) || scheduledAt.getTime() < Date.now() - 5 * 60 * 1000) {
+      throw new BadRequestException('Thời gian gửi dự kiến phải từ hiện tại trở về tương lai.');
+    }
     const customParams =
       dto.custom_params && typeof dto.custom_params === 'object' ? dto.custom_params : {};
 
@@ -1861,11 +1865,10 @@ Tệp đối tượng nhận: ${segment} (${audienceLabel})`,
     const femaleCount = audience.filter((c: any) => /^(chị|nữ)/i.test(String(c.gender || ''))).length;
     const unsubCount = audience.filter((c: any) => Boolean(c.is_unsubscribed)).length;
 
-    const dt = campaign.scheduled_at ? new Date(campaign.scheduled_at) : new Date();
-    const hour = isNaN(dt.getTime()) ? 9 : dt.getHours();
-    const scheduleStr = isNaN(dt.getTime())
-      ? 'Giờ hành chính'
-      : `${dt.toLocaleDateString('vi-VN')} ${String(hour).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+    const dt = campaign.scheduled_at ? this.parseVietnamDateTime(campaign.scheduled_at) : new Date();
+    const vn = isNaN(dt.getTime()) ? null : this.getVietnamTimeParts(dt);
+    const hour = vn ? vn.hour : 9;
+    const scheduleStr = vn ? vn.label : 'Giờ hành chính';
     const isNight = hour >= 21 || hour < 7;
 
     let readinessScore = Number(tpl.ai_score) || 88;
@@ -2477,5 +2480,34 @@ Thống kê đối tượng thực tế từ DB: Tổng ${audience.length} ngư�
       rendered_body: renderedBody,
       rendered_html: renderedHtml,
     };
+  }
+
+  private parseVietnamDateTime(raw?: string | Date | null): Date {
+    if (!raw) return new Date();
+    if (raw instanceof Date) return raw;
+    const s = String(raw).trim();
+    if (!s) return new Date();
+    if (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(s)) {
+      return new Date(s);
+    }
+    const normalized = s.includes('T') ? s : s.replace(' ', 'T');
+    return new Date(`${normalized}+07:00`);
+  }
+
+  private getVietnamTimeParts(dt: Date): { hour: number; minute: number; label: string } {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(dt);
+    const get = (type: string) => parts.find((p) => p.type === type)?.value || '00';
+    const hour = Number(get('hour')) % 24;
+    const minute = Number(get('minute'));
+    const label = `${get('day')}/${get('month')}/${get('year')} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+    return { hour, minute, label };
   }
 }
