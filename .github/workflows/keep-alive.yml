@@ -1,0 +1,34 @@
+name: Keep-Alive Azure VPS & Supabase DB
+
+on:
+  schedule:
+    # Chạy định kỳ mỗi ngày lúc 02:00 UTC (09:00 sáng giờ Việt Nam)
+    # Gọi /api/v1/health (chạy SELECT 1 trên PostgreSQL) để Supabase không bị tự tạm dừng sau 7 ngày
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+jobs:
+  keep-alive:
+    name: Verify Azure VPS, n8n & Supabase DB
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify Azure Backend + Supabase DB (SELECT 1)
+        run: |
+          echo "Pinging Azure Backend API health endpoint..."
+          for i in 1 2 3; do
+            RESPONSE=$(curl -sS --max-time 30 -w "\nHTTP_CODE:%{http_code}" "https://kieutrang.me/api/v1/health" || true)
+            echo "Attempt $i response:"
+            echo "$RESPONSE"
+            if echo "$RESPONSE" | grep -q '"db":"connected"'; then
+              echo "✅ Azure Backend & Supabase DB connected!"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Azure Backend / Supabase DB health check failed!"
+          exit 1
+
+      - name: Verify Azure Frontend & n8n
+        run: |
+          curl -fsS --max-time 20 -o /dev/null -w "Frontend (kieutrang.me) HTTP: %{http_code}\n" "https://kieutrang.me/tickets"
+          curl -fsS --max-time 20 -o /dev/null -w "n8n (n8n.kieutrang.me) HTTP: %{http_code}\n" "https://n8n.kieutrang.me"

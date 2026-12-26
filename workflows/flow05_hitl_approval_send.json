@@ -78,24 +78,28 @@
     {
       "id": "f5-node-05",
       "name": "5. Send Outbound Email SMTP",
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 2.1,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
       "position": [
         1160,
         300
       ],
       "onError": "continueRegularOutput",
-      "credentials": {
-        "smtp": {
-          "id": "Jtq10Z7c0pkw5YhZ",
-          "name": "SMTP account"
-        }
-      },
       "parameters": {
-        "fromEmail": "kieutrangg06123@gmail.com",
-        "toEmail": "={{ $json.recipient_email }}",
-        "subject": "={{ $json.final_subject }}",
-        "html": "={{ $json.final_html }}",
+        "method": "POST",
+        "url": "http://localhost:4000/api/v1/mail/dispatch",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  toEmail: ($json.recipient_email),\n  subject: ($json.final_subject),\n  html: ($json.final_html),\n  workflow_id: \"flow05_hitl_approval_send\",\n  event_type: \"N8N_TRIGGER_BACKEND_MAIL\"\n}) }}",
         "options": {}
       }
     },

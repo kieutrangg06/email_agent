@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../core/database/database.service';
 
 export class CrmCustomerDto {
@@ -7,6 +7,12 @@ export class CrmCustomerDto {
   customer_email?: string;
   fullName?: string;
   full_name?: string;
+  firstName?: string;
+  first_name?: string;
+  lastName?: string;
+  last_name?: string;
+  gender?: string;
+  dob?: string | null;
   phone?: string;
   companyName?: string;
   company_name?: string;
@@ -39,21 +45,39 @@ export class CrmService {
 
   constructor(private readonly db: DatabaseService) {}
 
+  private deriveNameParts(fullName: string, firstName?: string, lastName?: string) {
+    const cleanFull = String(fullName || '').trim();
+    const parts = cleanFull.split(/\s+/).filter(Boolean);
+    const derivedFirst = parts.length > 0 ? parts[parts.length - 1] : 'Quý khách';
+    const derivedLast = parts.length > 1 ? parts.slice(0, -1).join(' ') : '';
+    const f = String(firstName || '').trim() || derivedFirst;
+    const l = String(lastName || '').trim() || derivedLast;
+    const mergedFull = cleanFull || `${l} ${f}`.trim() || 'Khách hàng tiềm năng';
+    return { fullName: mergedFull, firstName: f, lastName: l };
+  }
+
   async getAllCustomers() {
     const res = await this.db.query(
       `SELECT * FROM crm_customers ORDER BY created_at DESC`
     );
-    return res.rows.map((row: any) => ({
-      id: row.id,
-      full_name: row.full_name || '',
-      email: row.email,
-      phone: row.phone || '',
-      company_name: row.company_name || row.company || 'Doanh nghiệp đối tác',
-      lead_score: Number(row.lead_score || 0),
-      is_unsubscribed: Boolean(row.is_unsubscribed),
-      created_at: row.created_at,
-      updated_at: row.updated_at,
-    }));
+    return res.rows.map((row: any) => {
+      const derived = this.deriveNameParts(row.full_name, row.first_name, row.last_name);
+      return {
+        id: row.id,
+        full_name: derived.fullName,
+        first_name: derived.firstName,
+        last_name: derived.lastName,
+        gender: row.gender || 'Anh/Chị',
+        dob: row.dob ? new Date(row.dob).toISOString().slice(0, 10) : null,
+        email: row.email,
+        phone: row.phone || '',
+        company_name: row.company_name || row.company || 'Doanh nghiệp đối tác',
+        lead_score: Number(row.lead_score || 0),
+        is_unsubscribed: Boolean(row.is_unsubscribed),
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+      };
+    });
   }
 
   async upsertCustomer(dto: CrmCustomerDto) {
@@ -67,27 +91,95 @@ export class CrmService {
     }
     const email = rawEmail.trim().toLowerCase();
 
-    const fullName = dto.fullName || dto.full_name || 'Khách hàng tiềm năng';
+    const rawFull =
+      dto.fullName ||
+      dto.full_name ||
+      `${dto.lastName || dto.last_name || ''} ${dto.firstName || dto.first_name || ''}`.trim() ||
+      'Khách hàng tiềm năng';
+    const { fullName, firstName, lastName } = this.deriveNameParts(
+      rawFull,
+      dto.firstName || dto.first_name,
+      dto.lastName || dto.last_name,
+    );
+    const gender = String(dto.gender || '').trim() || 'Anh/Chị';
+    const dob = dto.dob ? String(dto.dob).slice(0, 10) : null;
     const phone = dto.phone || null;
     const company = dto.companyName || dto.company_name || dto.company || 'Doanh nghiệp đối tác';
     const leadScore = Number(dto.leadScore ?? dto.lead_score ?? 65);
     const isUnsubscribed = Boolean(dto.isUnsubscribed ?? dto.is_unsubscribed ?? false);
 
     const res = await this.db.query(
-      `INSERT INTO crm_customers (email, full_name, phone, company_name, lead_score, is_unsubscribed, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, NOW())
+      `INSERT INTO crm_customers (email, full_name, first_name, last_name, gender, dob, phone, company_name, lead_score, is_unsubscribed, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6::date, $7, $8, $9, $10, NOW())
        ON CONFLICT (email) DO UPDATE SET
          full_name = EXCLUDED.full_name,
+         first_name = COALESCE(NULLIF(EXCLUDED.first_name, ''), crm_customers.first_name),
+         last_name = COALESCE(NULLIF(EXCLUDED.last_name, ''), crm_customers.last_name),
+         gender = COALESCE(NULLIF(EXCLUDED.gender, ''), crm_customers.gender),
+         dob = COALESCE(EXCLUDED.dob, crm_customers.dob),
          phone = COALESCE(EXCLUDED.phone, crm_customers.phone),
          company_name = EXCLUDED.company_name,
          lead_score = GREATEST(EXCLUDED.lead_score, crm_customers.lead_score),
          is_unsubscribed = EXCLUDED.is_unsubscribed,
          updated_at = NOW()
        RETURNING *`,
-      [email, fullName, phone, company, leadScore, isUnsubscribed]
+      [email, fullName, firstName, lastName, gender, dob, phone, company, leadScore, isUnsubscribed]
     );
 
     return res.rows[0];
+  }
+
+  async updateCustomer(id: number, dto: Partial<CrmCustomerDto>) {
+    const cur = await this.db.query(`SELECT * FROM crm_customers WHERE id = $1 LIMIT 1;`, [id]);
+    if (cur.rows.length === 0) {
+      throw new NotFoundException(`Không tìm thấy khách hàng CRM #${id}`);
+    }
+    const existing = cur.rows[0];
+    const nextFirst = dto.first_name ?? dto.firstName ?? existing.first_name ?? '';
+    const nextLast = dto.last_name ?? dto.lastName ?? existing.last_name ?? '';
+    const rawFull =
+      dto.full_name ??
+      dto.fullName ??
+      (`${nextLast} ${nextFirst}`.trim() || existing.full_name || 'Khách hàng');
+    const derived = this.deriveNameParts(rawFull, nextFirst, nextLast);
+    const nextGender = dto.gender !== undefined ? String(dto.gender).trim() || 'Anh/Chị' : existing.gender || 'Anh/Chị';
+    const nextDob =
+      dto.dob !== undefined
+        ? dto.dob
+          ? String(dto.dob).slice(0, 10)
+          : null
+        : existing.dob
+          ? new Date(existing.dob).toISOString().slice(0, 10)
+          : null;
+    const nextPhone = dto.phone !== undefined ? dto.phone : existing.phone;
+    const nextCompany = dto.company_name ?? dto.companyName ?? existing.company_name;
+    const nextUnsub =
+      dto.is_unsubscribed !== undefined
+        ? Boolean(dto.is_unsubscribed)
+        : dto.isUnsubscribed !== undefined
+          ? Boolean(dto.isUnsubscribed)
+          : Boolean(existing.is_unsubscribed);
+
+    const res = await this.db.query(
+      `UPDATE crm_customers
+       SET full_name = $1,
+           first_name = $2,
+           last_name = $3,
+           gender = $4,
+           dob = $5::date,
+           phone = $6,
+           company_name = $7,
+           is_unsubscribed = $8,
+           updated_at = NOW()
+       WHERE id = $9
+       RETURNING *;`,
+      [derived.fullName, derived.firstName, derived.lastName, nextGender, nextDob, nextPhone, nextCompany, nextUnsub, id],
+    );
+    const row = res.rows[0];
+    return {
+      ...row,
+      dob: row.dob ? new Date(row.dob).toISOString().slice(0, 10) : null,
+    };
   }
 
   async getAllDeals() {

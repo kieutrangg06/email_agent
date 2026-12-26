@@ -25,6 +25,7 @@ import {
   UserCheck,
   Check,
   ArrowUpRight,
+  Send,
 } from 'lucide-react';
 
 interface DailySummary {
@@ -290,6 +291,37 @@ export default function AnalyticsPage() {
   const [ticketsList, setTicketsList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedSummary, setSelectedSummary] = useState<DailySummary | null>(null);
+  const [isSendingDigest, setIsSendingDigest] = useState(false);
+  const [aiEngineMode, setAiEngineMode] = useState<'gemini_n8n' | 'qwen_self_hosted'>('gemini_n8n');
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 4500);
+  };
+
+  const handleSendDailyDigest = async () => {
+    setIsSendingDigest(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/analytics/send-daily-digest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ai_engine: aiEngineMode }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        const viaLabel = data.engine === 'qwen_self_hosted' ? `AI Local (${data.model || 'Qwen2.5'})` : 'Gemini (n8n)';
+        showToast(`🚀 Đã gửi Báo Cáo Điều Hành 24H qua ${viaLabel} tới ${data.recipient || 'tranngo170770@gmail.com'} thành công!`);
+        fetchData();
+      } else {
+        showToast('Không thể gửi báo cáo điều hành');
+      }
+    } catch {
+      showToast('Lỗi kết nối khi gửi báo cáo');
+    } finally {
+      setIsSendingDigest(false);
+    }
+  };
 
   const fetchData = async () => {
     setLoading(true);
@@ -387,6 +419,13 @@ export default function AnalyticsPage() {
   // -------------------------------------------------------------
   const chartData = React.useMemo(() => {
     const today = new Date();
+    const toVnIsoDate = (dt: Date) =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(dt);
     const days: { label: string; value: number }[] = [];
 
     // Map existing summaries by report_date
@@ -394,27 +433,32 @@ export default function AnalyticsPage() {
     summaries.forEach((s) => {
       const dateKey = s.report_date || s.summary_date;
       if (dateKey) {
-        summaryMap.set(dateKey.slice(0, 10), s.total_emails_received || s.total_received || 0);
+        summaryMap.set(dateKey.slice(0, 10), Number(s.total_emails_received ?? s.total_received ?? 0));
       }
     });
 
-    // Build last 7 days array
+    // Build last 7 days array from real database records (no fabricated numbers)
     for (let i = 6; i >= 0; i--) {
       const d = new Date(today);
       d.setDate(d.getDate() - i);
-      const isoDate = d.toISOString().slice(0, 10);
-      const displayLabel = `${d.getDate()}/${d.getMonth() + 1}`;
+      const isoDate = toVnIsoDate(d);
+      const parts = isoDate.split('-');
+      const displayLabel = `${Number(parts[2])}/${Number(parts[1])}`;
 
-      const matchedValue = summaryMap.get(isoDate);
+      let val = summaryMap.get(isoDate) ?? 0;
+
+      if (i === 0 && liveStats?.inbound?.total_emails_today !== undefined) {
+        val = Number(liveStats.inbound.total_emails_today);
+      }
 
       days.push({
         label: displayLabel,
-        value: matchedValue !== undefined ? matchedValue : 0,
+        value: val,
       });
     }
 
     return days;
-  }, [summaries]);
+  }, [summaries, liveStats]);
 
   // -------------------------------------------------------------
   // Data for Ticket Status Distribution Donut Chart
@@ -474,39 +518,7 @@ export default function AnalyticsPage() {
 
   // Top 3 support agents
   const topAgents = React.useMemo(() => {
-    if (agents.length >= 3) {
-      return agents.slice(0, 3);
-    }
-    // Fallback enterprise agents if not yet seeded
-    return [
-      {
-        id: 1,
-        full_name: 'Nguyễn Văn An',
-        email: 'an.nguyen@enterprise.vn',
-        category: 'Technical',
-        resolved_count: 24,
-        active_tickets_count: 2,
-        sla_rate: 99.5,
-      },
-      {
-        id: 2,
-        full_name: 'Trần Thị Mai',
-        email: 'mai.tran@enterprise.vn',
-        category: 'Sales',
-        resolved_count: 19,
-        active_tickets_count: 1,
-        sla_rate: 98.8,
-      },
-      {
-        id: 3,
-        full_name: 'Lê Hoàng Long',
-        email: 'long.le@enterprise.vn',
-        category: 'Finance',
-        resolved_count: 15,
-        active_tickets_count: 3,
-        sla_rate: 97.9,
-      },
-    ];
+    return agents.slice(0, 3);
   }, [agents]);
 
   return (
@@ -522,7 +534,45 @@ export default function AnalyticsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setAiEngineMode('gemini_n8n')}
+              className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                aiEngineMode === 'gemini_n8n'
+                  ? 'bg-white text-rose-600 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+              title="Tạo báo cáo bằng AI Đám Mây"
+            >
+              ✨ AI Đám Mây
+            </button>
+            <button
+              type="button"
+              onClick={() => setAiEngineMode('qwen_self_hosted')}
+              className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                aiEngineMode === 'qwen_self_hosted'
+                  ? 'bg-white text-rose-600 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+              title="Tạo báo cáo bằng AI Nội Bộ"
+            >
+              🧠 AI Nội Bộ
+            </button>
+          </div>
+
+          <button
+            type="button"
+            disabled={isSendingDigest}
+            onClick={handleSendDailyDigest}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white text-xs sm:text-sm font-bold transition shadow-md shadow-rose-200 cursor-pointer disabled:opacity-50"
+            title="Gửi email Báo Cáo Điều Hành 24H tổng kết tới Ban Giám Đốc"
+          >
+            <Send className="w-4 h-4" />
+            <span>{isSendingDigest ? 'Đang gửi...' : 'Gửi Báo Cáo Điều Hành 24H'}</span>
+          </button>
+
           <button
             type="button"
             onClick={fetchData}
@@ -534,6 +584,14 @@ export default function AnalyticsPage() {
           </button>
         </div>
       </div>
+
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white text-sm px-4 py-3 rounded-2xl shadow-2xl border border-indigo-500/40 flex items-center gap-2 animate-bounce">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
 
       {/* Incident Spike Banner if detected */}
       {latest && (latest.anomaly_detected || latest.incident_spike) && (
@@ -567,12 +625,10 @@ export default function AnalyticsPage() {
           <div>
             <p className="text-[11px] font-medium text-slate-400">Tổng Email Tiếp Nhận</p>
             <p className="text-2xl font-extrabold text-slate-800">
-              {liveStats?.inbound?.total_emails_today !== undefined
-                ? liveStats.inbound.total_emails_today
-                : latest?.total_emails_received || latest?.total_received || 128}
+              {liveStats?.inbound?.total_emails_today ?? latest?.total_emails_received ?? latest?.total_received ?? 0}
             </p>
             <p className="text-[10px] text-slate-400 mt-0.5">
-              Spam chặn: {liveStats?.inbound?.spam_blocked_today ?? 12}
+              Spam chặn: {liveStats?.inbound?.spam_blocked_today ?? 0}
             </p>
           </div>
         </div>
@@ -585,9 +641,7 @@ export default function AnalyticsPage() {
           <div>
             <p className="text-[11px] font-medium text-slate-400">Tổng Vé Đã Tạo</p>
             <p className="text-2xl font-extrabold text-purple-700">
-              {liveStats?.tickets?.total_tickets !== undefined
-                ? liveStats.tickets.total_tickets
-                : latest?.total_tickets_created || (ticketsList.length > 0 ? ticketsList.length : 28)}
+              {liveStats?.tickets?.total_tickets ?? latest?.total_tickets_created ?? ticketsList.length}
             </p>
             <p className="text-[10px] text-slate-400 mt-0.5">Phân tuyến điều phối KTV</p>
           </div>
@@ -603,9 +657,9 @@ export default function AnalyticsPage() {
             <p className="text-2xl font-extrabold text-emerald-700">
               {liveStats?.tickets?.sla_compliance_rate !== undefined
                 ? `${Number(liveStats.tickets.sla_compliance_rate).toFixed(1)}%`
-                : latest?.sla_compliance_rate
+                : latest?.sla_compliance_rate !== undefined
                 ? `${Number(latest.sla_compliance_rate).toFixed(1)}%`
-                : '98.5%'}
+                : '100.0%'}
             </p>
             <p className="text-[10px] text-emerald-600 font-medium mt-0.5">Mục tiêu: &ge; 95%</p>
           </div>

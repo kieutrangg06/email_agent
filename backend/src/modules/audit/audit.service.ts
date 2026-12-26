@@ -13,6 +13,7 @@ export interface CreateAuditLogDto {
 @Injectable()
 export class AuditService implements OnModuleInit {
   private readonly logger = new Logger(AuditService.name);
+  private tablesEnsured = false;
 
   constructor(private readonly db: DatabaseService) {}
 
@@ -21,6 +22,7 @@ export class AuditService implements OnModuleInit {
   }
 
   private async ensureAuditTable(): Promise<void> {
+    if (this.tablesEnsured) return;
     try {
       await this.db.query(`
         CREATE TABLE IF NOT EXISTS system_audit_logs (
@@ -36,7 +38,30 @@ export class AuditService implements OnModuleInit {
         CREATE INDEX IF NOT EXISTS idx_system_audit_logs_workflow_id ON system_audit_logs (workflow_id);
         CREATE INDEX IF NOT EXISTS idx_system_audit_logs_event_type ON system_audit_logs (event_type);
         CREATE INDEX IF NOT EXISTS idx_system_audit_logs_created_at ON system_audit_logs (created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS email_senders_reputation (
+          id SERIAL PRIMARY KEY,
+          sender_email VARCHAR(255) UNIQUE,
+          email VARCHAR(255) UNIQUE,
+          reputation_score INT DEFAULT 100,
+          failed_attempts INT DEFAULT 0,
+          is_blocked BOOLEAN DEFAULT FALSE,
+          status VARCHAR(20) DEFAULT 'neutral',
+          notes TEXT,
+          last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS email_quarantine_vault (
+          id SERIAL PRIMARY KEY,
+          sender_email VARCHAR(255),
+          subject TEXT,
+          raw_payload JSONB,
+          quarantine_reason TEXT,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
       `);
+      this.tablesEnsured = true;
     } catch (err: any) {
       this.logger.error(`Failed to ensure system_audit_logs table: ${err.message}`, err.stack);
     }
@@ -126,6 +151,7 @@ export class AuditService implements OnModuleInit {
   }
 
   async getSenderReputation(senderEmail: string) {
+    await this.ensureAuditTable();
     if (!senderEmail) {
       return { reputation_score: 85, failed_attempts: 0, is_blocked: false };
     }
@@ -145,17 +171,50 @@ export class AuditService implements OnModuleInit {
   }
 
   async saveQuarantine(dto: { sender_email: string; subject?: string; raw_payload?: any; quarantine_reason?: string }) {
+    await this.ensureAuditTable();
+    const subject = dto.subject || 'Không có tiêu đề';
+    const existing = await this.db.query(
+      `SELECT * FROM email_quarantine_vault
+       WHERE LOWER(sender_email) = LOWER($1)
+         AND subject = $2
+         AND created_at > NOW() - INTERVAL '15 seconds'
+       ORDER BY created_at DESC LIMIT 1;`,
+      [dto.sender_email, subject],
+    );
+    if (existing.rows.length > 0) {
+      return existing.rows[0];
+    }
     const rawPayload = dto.raw_payload ? (typeof dto.raw_payload === 'string' ? dto.raw_payload : JSON.stringify(dto.raw_payload)) : '{}';
     const res = await this.db.query(
       `INSERT INTO email_quarantine_vault (sender_email, subject, raw_payload, quarantine_reason)
        VALUES ($1, $2, $3::jsonb, $4)
        RETURNING *;`,
-      [dto.sender_email, dto.subject || 'Không có tiêu đề', rawPayload, dto.quarantine_reason || 'Quarantined'],
+      [dto.sender_email, subject, rawPayload, dto.quarantine_reason || 'Quarantined'],
     );
     return res.rows[0];
   }
 
+  async blockSenderReputation(senderEmail: string, notes = 'Blocked by Security Gate') {
+    await this.ensureAuditTable();
+    const email = (senderEmail || '').trim().toLowerCase();
+    if (!email) return { success: false };
+    await this.db.query(
+      `INSERT INTO email_senders_reputation (sender_email, email, reputation_score, failed_attempts, is_blocked, status, notes)
+       VALUES ($1, $1, 0, 1, TRUE, 'blocked', $2)
+       ON CONFLICT (sender_email) DO UPDATE
+         SET reputation_score = 0,
+             failed_attempts = email_senders_reputation.failed_attempts + 1,
+             is_blocked = TRUE,
+             status = 'blocked',
+             notes = $2,
+             updated_at = CURRENT_TIMESTAMP;`,
+      [email, notes],
+    );
+    return { success: true, email, reputation_score: 0, is_blocked: true };
+  }
+
   async updateSenderStrike(dto: { sender_email: string }) {
+    await this.ensureAuditTable();
     const email = (dto.sender_email || '').trim().toLowerCase();
     await this.db.query(
       `INSERT INTO email_senders_reputation (sender_email, email, reputation_score, failed_attempts, is_blocked, status, notes)

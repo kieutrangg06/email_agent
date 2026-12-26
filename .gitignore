@@ -37,3 +37,10 @@ yarn-error.log*
 Thumbs.db
 *.tsbuildinfo
 scratch/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local project report / defense notes (kept locally only)
+BAO_CAO_TOAN_THU_DU_AN_HIEN_TAI.md

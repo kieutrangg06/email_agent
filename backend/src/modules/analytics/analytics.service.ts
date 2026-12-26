@@ -86,7 +86,7 @@ export class AnalyticsService {
          COUNT(*)::int AS total_tickets, 
          COUNT(*) FILTER (WHERE status = 'RESOLVED' OR status = 'CLOSED')::int AS resolved_tickets, 
          COUNT(*) FILTER (WHERE priority ILIKE '%P1%')::int AS p1_count, 
-         COUNT(*) FILTER (WHERE status = 'PENDING' OR status = 'IN_PROGRESS')::int AS pending_tickets, 
+         COUNT(*) FILTER (WHERE status IN ('OPEN', 'PENDING', 'IN_PROGRESS'))::int AS pending_tickets, 
          COALESCE(ROUND((COUNT(*) FILTER (WHERE status = 'RESOLVED' OR status = 'CLOSED')::numeric / NULLIF(COUNT(*), 0)::numeric) * 100, 2), 100.0)::float AS sla_compliance_rate, 
          (SELECT COUNT(*) FROM tickets WHERE priority ILIKE '%P1%' AND created_at >= NOW() - INTERVAL '7 days' AND created_at < CURRENT_DATE)::int AS p1_past_7_days 
        FROM tickets 
@@ -104,9 +104,14 @@ export class AnalyticsService {
 
   async getDigestRecipients() {
     const res = await this.db.query(
-      `SELECT id, director_name, COALESCE(email, recipient_email) AS email 
-       FROM daily_digest_recipients 
-       WHERE is_active = true;`
+      `SELECT DISTINCT ON (LOWER(COALESCE(email, recipient_email)))
+         id,
+         director_name,
+         COALESCE(email, recipient_email) AS email
+       FROM daily_digest_recipients
+       WHERE is_active = true
+         AND COALESCE(email, recipient_email) IS NOT NULL
+       ORDER BY LOWER(COALESCE(email, recipient_email)), id ASC;`
     );
     if (res.rows.length === 0) {
       return [{ id: 1, director_name: 'Ban Giám Đốc', email: 'tranngo170770@gmail.com' }];

@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { API_BASE_URL } from '../../lib/api';
-import { FileText, ShieldCheck, AlertCircle, RefreshCw, CheckCircle2, XCircle, Search } from 'lucide-react';
+import { FileText, ShieldCheck, AlertCircle, RefreshCw, CheckCircle2, XCircle, Search, Plus, X, Send, Paperclip, UploadCloud } from 'lucide-react';
 
 interface Invoice {
   id: number;
@@ -19,6 +19,12 @@ interface Invoice {
   discrepancy: number;
   is_math_valid: boolean;
   math_status: string;
+  vat_rate_pct?: number;
+  guardrail_passed?: boolean;
+  guardrail_issues?: string[];
+  approval_status?: 'PENDING_REVIEW' | 'APPROVED_FOR_PAYMENT' | 'REJECTED';
+  approved_by?: string | null;
+  rejection_reason?: string | null;
   file_storage_path: string;
   created_at: string;
 }
@@ -38,12 +44,6 @@ export default function InvoicesPage() {
   const [activeTab, setActiveTab] = useState<'invoices' | 'logs'>('invoices');
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'VALIDATED' | 'DISCREPANCY_FLAGGED'>('ALL');
   const [search, setSearch] = useState('');
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
-  };
 
   const fetchData = async () => {
     setLoading(true);
@@ -85,20 +85,13 @@ export default function InvoicesPage() {
 
   return (
     <div className="space-y-6">
-      {/* Toast */}
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white text-sm px-4 py-3 rounded-xl shadow-xl border border-rose-500/30 flex items-center gap-2 animate-bounce">
-          <span className="w-2 h-2 rounded-full bg-purple-400"></span>
-          <span>{toastMessage}</span>
-        </div>
-      )}
 
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-rose-100 shadow-sm">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Bóc Tách Hóa Đơn &amp; Kiểm Toán Đối Soát Số Học</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Kết Quả Đối Soát Hóa Đơn Tự Động</h1>
           <p className="text-sm text-slate-500 mt-1">
-            Nhận diện chứng từ tự động, kiểm tra tính đúng đắn số học: Tiền hàng + VAT = Tổng thanh toán.
+            Kế toán theo dõi kết quả đối soát hóa đơn tự động: kiểm tra Tiền hàng + VAT = Tổng thanh toán.
           </p>
         </div>
 
@@ -119,7 +112,7 @@ export default function InvoicesPage() {
         <div className="bg-white p-5 rounded-2xl border border-rose-100/60 shadow-sm">
           <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Tổng Số Chứng Từ OCR</div>
           <div className="text-2xl font-black text-slate-900 mt-2">{invoices.length}</div>
-          <div className="text-xs text-slate-400 mt-1">Đã bóc tách qua n8n Vision AI</div>
+          <div className="text-xs text-slate-400 mt-1">Đã đọc tự động bằng AI</div>
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-rose-100/60 shadow-sm">
@@ -155,7 +148,7 @@ export default function InvoicesPage() {
           <button
             onClick={() => setActiveTab('invoices')}
             className={`font-semibold text-sm transition pb-2 border-b-2 flex items-center gap-1.5 ${
-              activeTab === 'invoices' ? 'border-purple-600 text-purple-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+              activeTab === 'invoices' ? 'border-rose-600 text-rose-600' : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
             <FileText className="w-4 h-4" />
@@ -164,11 +157,11 @@ export default function InvoicesPage() {
           <button
             onClick={() => setActiveTab('logs')}
             className={`font-semibold text-sm transition pb-2 border-b-2 flex items-center gap-1.5 ${
-              activeTab === 'logs' ? 'border-purple-600 text-purple-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+              activeTab === 'logs' ? 'border-rose-600 text-rose-600' : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>Nhật Ký Kiểm Toán Audit Logs ({auditLogs.length})</span>
+            <span>Nhật Ký Kiểm Toán ({auditLogs.length})</span>
           </button>
         </div>
 
@@ -181,7 +174,7 @@ export default function InvoicesPage() {
                 placeholder="Tìm số HĐ, đơn vị..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-purple-500"
+                className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-rose-400"
               />
             </div>
             {(['ALL', 'VALIDATED', 'DISCREPANCY_FLAGGED'] as const).map((st) => (
@@ -213,20 +206,19 @@ export default function InvoicesPage() {
                   <th className="px-5 py-3.5">Khách Hàng Nhận</th>
                   <th className="px-5 py-3.5">Tiền Hàng / VAT</th>
                   <th className="px-5 py-3.5">Tổng Thanh Toán</th>
-                  <th className="px-5 py-3.5">Kiểm Toán Số Học</th>
-                  <th className="px-5 py-3.5">Tệp Gốc</th>
+                  <th className="px-5 py-3.5">Kiểm Tra Hợp Lệ</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredInvoices.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-5 py-10 text-center text-slate-400">
+                    <td colSpan={6} className="px-5 py-10 text-center text-slate-400">
                       Không tìm thấy chứng từ hóa đơn nào.
                     </td>
                   </tr>
                 ) : (
                   filteredInvoices.map((inv) => {
-                    const isOk = inv.math_status === 'VALIDATED';
+                    const isOk = inv.math_status === 'VALIDATED' && inv.guardrail_passed !== false;
                     return (
                       <tr key={inv.id} className="hover:bg-rose-50/20 transition">
                         <td className="px-5 py-4">
@@ -245,13 +237,15 @@ export default function InvoicesPage() {
                         </td>
                         <td className="px-5 py-4 text-xs font-mono">
                           <div>Hàng: {Number(inv.subtotal).toLocaleString('vi-VN')} đ</div>
-                          <div className="text-slate-400">VAT: {Number(inv.vat_amount).toLocaleString('vi-VN')} đ</div>
+                          <div className="text-slate-400">
+                            VAT ({inv.vat_rate_pct ?? 10}%): {Number(inv.vat_amount).toLocaleString('vi-VN')} đ
+                          </div>
                         </td>
                         <td className="px-5 py-4">
                           <div className="font-bold text-slate-900 font-mono">
                             {Number(inv.total_amount).toLocaleString('vi-VN')} VNĐ
                           </div>
-                          {!isOk && inv.discrepancy > 0 && (
+                          {inv.discrepancy > 1 && (
                             <div className="text-xs text-rose-600 font-bold mt-0.5">
                               Lệch: {Number(inv.discrepancy).toLocaleString('vi-VN')} đ
                             </div>
@@ -260,18 +254,20 @@ export default function InvoicesPage() {
                         <td className="px-5 py-4">
                           {isOk ? (
                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                              <CheckCircle2 className="w-3.5 h-3.5" /> Khớp 100%
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Hợp Lệ (Khớp 100%)
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                              <XCircle className="w-3.5 h-3.5" /> Sai lệch số học
-                            </span>
+                            <div className="space-y-1">
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                                <XCircle className="w-3.5 h-3.5" /> Cảnh Báo Sai Lệch
+                              </span>
+                              {inv.guardrail_issues && inv.guardrail_issues.length > 0 && (
+                                <div className="text-[11px] text-rose-600 max-w-xs leading-snug">
+                                  {inv.guardrail_issues[0]}
+                                </div>
+                              )}
+                            </div>
                           )}
-                        </td>
-                        <td className="px-5 py-4 text-xs">
-                          <span className="text-slate-400 font-mono text-[11px] block truncate max-w-[140px]" title={inv.file_storage_path}>
-                            {inv.file_storage_path.split('/').pop() || 'storage.pdf'}
-                          </span>
                         </td>
                       </tr>
                     );

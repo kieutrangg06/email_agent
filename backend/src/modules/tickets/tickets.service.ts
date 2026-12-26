@@ -1,11 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../core/database/database.service';
+import { MailService } from '../../core/mail/mail.service';
 
 @Injectable()
 export class TicketsService {
   private readonly logger = new Logger(TicketsService.name);
 
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly mailService: MailService,
+  ) {}
 
   async getDepartments() {
     const res = await this.db.query(
@@ -43,7 +47,50 @@ export class TicketsService {
     }
     query += ' ORDER BY created_at DESC LIMIT 100;';
     const res = await this.db.query(query, params);
-    return res.rows;
+    
+    // Chuẩn hóa và làm sạch logic dữ liệu P1-P4 & SLA chuẩn ITIL
+    return res.rows.map((row) => {
+      let normPriority = row.priority || 'P4 - Low';
+      if (normPriority.includes('P1')) normPriority = 'P1 - Critical';
+      else if (normPriority.includes('P2')) normPriority = 'P2 - High';
+      else if (normPriority.includes('P3')) normPriority = 'P3 - Medium';
+      else if (normPriority.includes('P4')) normPriority = 'P4 - Low';
+
+      // Nhận diện ưu tiên theo từ khóa: Hóa đơn/Finance, Kỹ thuật khẩn cấp P1
+      let normCategory = row.category || 'General';
+      const text = `${row.subject || ''} ${row.body_snippet || ''}`.toLowerCase();
+      
+      if (/(hóa đơn|hoa don|invoice|vat|thuế|thue|quyết toán|quyet toan|đối soát|doi soat|chứng từ|chung tu)/i.test(text)) {
+        normCategory = 'Finance';
+        normPriority = 'P3 - Medium';
+      } else if (/(sập|sap|504|500|outage|down|sự cố|su co|khẩn cấp|khan cap|quá tải|qua tai|không thể truy cập|khong the truy cap)/i.test(text)) {
+        normCategory = 'Technical';
+        normPriority = 'P1 - Critical';
+      }
+
+      // Tính hạn SLA chuẩn xác theo chuẩn ITIL
+      let slaHours = 48;
+      if (normPriority.includes('P1')) slaHours = 1;
+      else if (normPriority.includes('P2')) slaHours = 4;
+      else if (normPriority.includes('P3')) slaHours = 24;
+      else if (normPriority.includes('P4')) slaHours = 48;
+
+      let slaDeadline = row.sla_deadline;
+      if (row.created_at) {
+        const created = new Date(row.created_at);
+        // Nếu deadline null hoặc bị gán nhầm 24h từ bug cũ cho P1
+        if (!slaDeadline || (normPriority.includes('P1') && new Date(slaDeadline).getTime() - created.getTime() > 2 * 3600000)) {
+          slaDeadline = new Date(created.getTime() + slaHours * 3600000).toISOString();
+        }
+      }
+
+      return {
+        ...row,
+        category: normCategory,
+        priority: normPriority,
+        sla_deadline: slaDeadline,
+      };
+    });
   }
 
   async getStats() {
@@ -86,12 +133,22 @@ export class TicketsService {
     const assignedAgentId = data.assigned_agent_id ? parseInt(String(data.assigned_agent_id), 10) : null;
     const ticketStatus = data.status || 'PENDING';
 
-    const pri = String(priority);
-    let slaInterval = '8 hours';
-    if (pri.includes('P1')) slaInterval = '2 hours';
-    else if (pri.includes('P2')) slaInterval = '4 hours';
-    else if (pri.includes('P3')) slaInterval = '8 hours';
-    else if (pri.includes('P4')) slaInterval = '24 hours';
+    const pri = String(priority).toUpperCase();
+    let normPriority = 'P2 - High';
+    let slaInterval = '4 hours';
+    if (pri.includes('P1')) {
+      normPriority = 'P1 - Critical';
+      slaInterval = '1 hour';
+    } else if (pri.includes('P2')) {
+      normPriority = 'P2 - High';
+      slaInterval = '4 hours';
+    } else if (pri.includes('P3')) {
+      normPriority = 'P3 - Medium';
+      slaInterval = '24 hours';
+    } else if (pri.includes('P4')) {
+      normPriority = 'P4 - Low';
+      slaInterval = '48 hours';
+    }
 
     const res = await this.db.query(
       `INSERT INTO tickets 
@@ -108,15 +165,13 @@ export class TicketsService {
          agent_email = EXCLUDED.agent_email,
          assigned_agent_id = EXCLUDED.assigned_agent_id,
          status = EXCLUDED.status
-       RETURNING *;`,
-      [code, senderEmail, title, description, summary, category, priority, assignedAgentId, assignedTo, agentEmail, ticketStatus]
+       RETURNING *, (xmax = 0) AS is_new_ticket;`,
+      [code, senderEmail, title, description, summary, category, normPriority, assignedAgentId, assignedTo, agentEmail, ticketStatus]
     );
 
-    if (agentEmail) {
-      await this.db.query(
-        'UPDATE support_agents SET active_tickets_count = active_tickets_count + 1 WHERE email = $1;',
-        [agentEmail]
-      ).catch((err) => this.logger.warn(`Could not update agent tickets count: ${err.message}`));
+    const savedTicket = res.rows[0];
+    if (savedTicket?.is_new_ticket) {
+      await this.adjustAgentWorkload(1, assignedAgentId, assignedTo, agentEmail);
     }
 
     // Tự động thêm comment phân tích ban đầu nếu có reproduce steps
@@ -130,7 +185,8 @@ export class TicketsService {
       }).catch((e) => this.logger.warn(`Could not insert initial AI comment: ${e.message}`));
     }
 
-    return { status: 'created', ticket: res.rows[0] };
+    // Email đã được n8n Luồng 2 (Node 8 & 9) và Luồng 3 gửi độc quyền qua SMTP
+    return { status: 'created', ticket: savedTicket };
   }
 
   async addTicketComment(data: { ticket_code?: string; ticket_id?: number; author_type: string; content: string }) {
@@ -187,18 +243,51 @@ export class TicketsService {
     return res.rows[0];
   }
 
+  private async adjustAgentWorkload(
+    delta: number,
+    agentId?: number | null,
+    agentName?: string | null,
+    agentEmail?: string | null,
+  ) {
+    try {
+      if (agentId) {
+        const r = await this.db.query(
+          'UPDATE support_agents SET active_tickets_count = GREATEST(active_tickets_count + $1, 0) WHERE id = $2 RETURNING id;',
+          [delta, agentId],
+        );
+        if (r.rowCount && r.rowCount > 0) return r.rows[0];
+      }
+      if (agentName) {
+        const r = await this.db.query(
+          'UPDATE support_agents SET active_tickets_count = GREATEST(active_tickets_count + $1, 0) WHERE full_name = $2 OR name = $2 RETURNING id;',
+          [delta, agentName],
+        );
+        if (r.rowCount && r.rowCount > 0) return r.rows[0];
+      }
+      if (agentEmail) {
+        await this.db.query(
+          `UPDATE support_agents
+           SET active_tickets_count = GREATEST(active_tickets_count + $1, 0)
+           WHERE id = (SELECT id FROM support_agents WHERE email = $2 ORDER BY active_tickets_count ASC LIMIT 1);`,
+          [delta, agentEmail],
+        );
+      }
+    } catch (err: any) {
+      this.logger.warn(`Could not adjust agent workload: ${err.message}`);
+    }
+  }
+
   async resolveTicket(code: string) {
     const res = await this.db.query(
-      "UPDATE tickets SET status = 'RESOLVED', resolved_at = NOW() WHERE ticket_code = $1 RETURNING *;",
+      "UPDATE tickets SET status = 'RESOLVED', resolved_at = NOW() WHERE ticket_code = $1 AND status <> 'RESOLVED' RETURNING *;",
       [code]
     );
-    if (res.rows.length > 0 && res.rows[0].agent_email) {
-      await this.db.query(
-        'UPDATE support_agents SET active_tickets_count = GREATEST(active_tickets_count - 1, 0) WHERE email = $1;',
-        [res.rows[0].agent_email]
-      ).catch((err) => this.logger.warn(`Could not decrement agent ticket count: ${err.message}`));
+    if (res.rows.length > 0) {
+      const t = res.rows[0];
+      await this.adjustAgentWorkload(-1, t.assigned_agent_id, t.assigned_to, t.agent_email);
+      return t;
     }
-    return res.rows[0];
+    return this.getTicketByCode(code);
   }
 
   async getAvailableAgents(category?: string) {
@@ -229,16 +318,44 @@ export class TicketsService {
     const res = await this.db.query(`
       SELECT id, sender_email, subject, quarantine_reason as reason, raw_payload as payload, created_at, 'email_quarantine_vault' as source
       FROM email_quarantine_vault
+      WHERE subject NOT ILIKE '%hóa đơn%' AND subject NOT ILIKE '%hoa don%' AND subject NOT ILIKE '%vat%' AND subject NOT ILIKE '%quyết toán%'
       UNION ALL
-      SELECT id, COALESCE(payload->>'sender_email', payload->>'from', 'unknown') as sender_email, 
+      SELECT id, COALESCE(payload->>'sender_email', payload->>'senderEmail', payload->>'from', 'unknown') as sender_email, 
              COALESCE(payload->>'subject', event_type) as subject,
              event_type as reason, payload, created_at, source
       FROM system_audit_logs 
-      WHERE event_type LIKE '%QUARANTINE%' OR event_type LIKE '%BLACKLIST%' OR event_type LIKE '%SPAM%'
+      WHERE (event_type LIKE '%QUARANTINE%' OR event_type LIKE '%BLACKLIST%' OR event_type LIKE '%SPAM%')
+        AND event_type NOT IN ('EMAIL_QUARANTINED_SECURITY_GATE', 'SECURITY_QUARANTINE_BLOCKED')
+        AND (payload->>'subject' NOT ILIKE '%hóa đơn%' OR payload->>'subject' IS NULL)
       ORDER BY created_at DESC 
       LIMIT 100;
     `);
     return res.rows;
+  }
+
+  async deleteInvoiceQuarantineLogs() {
+    const res = await this.db.query(`
+      DELETE FROM email_quarantine_vault 
+      WHERE subject ILIKE '%hóa đơn%' OR subject ILIKE '%hoa don%' OR subject ILIKE '%vat%' OR subject ILIKE '%quyết toán%' OR subject ILIKE '%HD-%'
+      RETURNING *;
+    `);
+    return { success: true, deletedCount: res.rowCount, deleted: res.rows };
+  }
+
+  async saveQuarantineLog(data: any) {
+    const sender = data.sender_email || data.email || 'unknown@phishing.com';
+    const subject = data.subject || 'Spam / Phishing Suspicious Email';
+    const reason = data.quarantine_reason || data.reason || 'DMARC/SPF Fail & Phishing keywords detected';
+    const rawPayload = data.payload || data.raw_payload || { note: 'Captured by AI Antispam Agent' };
+    const payloadStr = typeof rawPayload === 'string' ? rawPayload : JSON.stringify(rawPayload);
+
+    const res = await this.db.query(
+      `INSERT INTO email_quarantine_vault (sender_email, subject, raw_payload, quarantine_reason)
+       VALUES ($1, $2, $3::jsonb, $4)
+       RETURNING *;`,
+      [sender, subject, payloadStr, reason]
+    );
+    return res.rows[0];
   }
 
   async saveTriageLog(data: any) {
@@ -247,34 +364,69 @@ export class TicketsService {
     const name = data.sender_name || 'Khách hàng';
     const subject = data.subject || 'Không có tiêu đề';
     const bodySnippet = String(data.body || data.clean_body || data.body_snippet || '').substring(0, 250);
-    const department = data.department || data.classified_department || 'TECH';
-    const category = data.category || 'Technical';
-    const priority = data.priority || 'P2 - High';
-    const sentiment = data.sentiment || 'Trung tinh';
+    let department = data.department || data.classified_department || 'TECH';
+    let category = data.category || 'Technical';
+    
+    // Kiểm tra ưu tiên từ khóa để DB stats khớp 100% với hiển thị: Hóa đơn -> FINANCE, Sự cố 504/outage -> TECH P1
+    const fullText = `${subject} ${bodySnippet}`.toLowerCase();
+    if (/(hóa đơn|hoa don|invoice|vat|thuế|thue|quyết toán|quyet toan|đối soát|doi soat|chứng từ|chung tu)/i.test(fullText)) {
+      department = 'FINANCE';
+      category = 'Finance';
+      data.priority = 'P3 - Medium';
+    } else if (/(sập|sap|504|500|outage|down|sự cố|su co|khẩn cấp|khan cap|quá tải|qua tai|không thể truy cập|khong the truy cap)/i.test(fullText)) {
+      department = 'TECH';
+      category = 'Technical';
+      data.priority = 'P1 - Critical';
+    }
+    
+    // Chuẩn hóa Priority P1 - P4 và SLA Deadline chuẩn ITIL
+    let rawPriority = String(data.priority || 'P2').toUpperCase();
+    let normPriority = 'P2 - High';
+    let slaInterval = '4 hours';
+    if (rawPriority.includes('P1')) {
+      normPriority = 'P1 - Critical';
+      slaInterval = '1 hour';
+    } else if (rawPriority.includes('P2')) {
+      normPriority = 'P2 - High';
+      slaInterval = '4 hours';
+    } else if (rawPriority.includes('P3')) {
+      normPriority = 'P3 - Medium';
+      slaInterval = '24 hours';
+    } else if (rawPriority.includes('P4')) {
+      normPriority = 'P4 - Low';
+      slaInterval = '48 hours';
+    }
+
+    const sentiment = data.sentiment || (rawPriority.includes('P1') ? 'Khan cap' : 'Trung tinh');
     const confidence = Number(data.confidence_score || data.confidence || 0.95);
     const urgency = data.urgency_reason || 'AI Triage Auto';
+    const slaDeadline = data.sla_deadline || null;
 
-    const res = await this.db.query(
-      `INSERT INTO email_triage_logs (
-        inbound_email, sender_email, sender_name, subject, body_snippet, 
-        classified_department, category, priority, sentiment, 
-        confidence_score, urgency_reason, sla_deadline, status
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW() + INTERVAL '24 hours', 'PENDING')
-      RETURNING *;`,
-      [inbound, sender, name, subject, bodySnippet, department, category, priority, sentiment, confidence, urgency],
-    );
+    const query = slaDeadline
+      ? `INSERT INTO email_triage_logs (
+          inbound_email, sender_email, sender_name, subject, body_snippet, 
+          classified_department, category, priority, sentiment, 
+          confidence_score, urgency_reason, sla_deadline, status
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'PROCESSED')
+        RETURNING *;`
+      : `INSERT INTO email_triage_logs (
+          inbound_email, sender_email, sender_name, subject, body_snippet, 
+          classified_department, category, priority, sentiment, 
+          confidence_score, urgency_reason, sla_deadline, status
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW() + INTERVAL '${slaInterval}', 'PROCESSED')
+        RETURNING *;`;
+
+    const params = slaDeadline
+      ? [inbound, sender, name, subject, bodySnippet, department, category, normPriority, sentiment, confidence, urgency, slaDeadline]
+      : [inbound, sender, name, subject, bodySnippet, department, category, normPriority, sentiment, confidence, urgency];
+
+    const res = await this.db.query(query, params);
     return res.rows[0];
   }
 
-  async updateAgentWorkload(agentEmail?: string, agentId?: number) {
-    const res = await this.db.query(
-      `UPDATE support_agents 
-       SET active_tickets_count = active_tickets_count + 1 
-       WHERE email = $1 OR id = $2
-       RETURNING *;`,
-      [agentEmail || '', agentId || -1],
-    );
-    return res.rows[0] || { success: true };
+  async updateAgentWorkload(agentEmail?: string, agentId?: number, agentName?: string) {
+    await this.adjustAgentWorkload(1, agentId, agentName, agentEmail);
+    return { success: true };
   }
 
   async linkDraftToTicket(ticketCode: string, draftId: number) {
