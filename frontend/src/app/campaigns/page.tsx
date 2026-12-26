@@ -167,15 +167,8 @@ const HOLIDAY_CAMPAIGN_TYPES = [
 ];
 
 const SEGMENT_OPTIONS = [
-  { value: 'ALL', label: 'Tất cả khách hàng CRM (ALL)' },
+  { value: 'ALL', label: 'Tất cả khách hàng CRM' },
   { value: 'VIP_80', label: 'Khách VIP tiềm năng (>= 80 điểm)' },
-  { value: 'QUOTED', label: 'Khách đang báo giá (QUOTED)' },
-  { value: 'NEW_INQUIRY', label: 'Khách mới tiếp nhận (NEW_INQUIRY)' },
-  { value: 'GENDER_MALE', label: 'Khách hàng Nam (Danh xưng Anh/Nam)' },
-  { value: 'GENDER_FEMALE', label: 'Khách hàng Nữ (Danh xưng Chị/Nữ)' },
-  { value: 'UNDER_30', label: 'Khách hàng trẻ (Dưới 30 tuổi)' },
-  { value: 'OVER_30', label: 'Khách hàng từ 30 tuổi trở lên' },
-  { value: 'HEALTH_CARE_BIRTHDAY', label: 'Khách có ngày sinh (Chăm sóc định kỳ)' },
 ];
 
 const SEGMENT_LABELS: Record<string, string> = Object.fromEntries(
@@ -234,6 +227,7 @@ export default function CampaignsPage() {
 
   // New Campaign State
   const [campName, setCampName] = useState('');
+  const [campOccasion, setCampOccasion] = useState('ALL');
   const [campTemplateId, setCampTemplateId] = useState<number | ''>('');
   const [campSegment, setCampSegment] = useState('ALL');
   const [campParam1, setCampParam1] = useState('Ưu đãi 15% khách hàng thân thiết');
@@ -342,6 +336,43 @@ export default function CampaignsPage() {
     ['ADMIN', 'MANAGER'].includes(String(authUser?.role || 'ADMIN').toUpperCase());
 
   const approvedTemplates = templates.filter((t) => t.status === 'APPROVED');
+  const marketingApprovedTemplates = approvedTemplates.filter((t) =>
+    HOLIDAY_CAMPAIGN_TYPES.includes(t.campaign_type),
+  );
+  const occasionTemplates = (
+    campOccasion === 'ALL'
+      ? marketingApprovedTemplates
+      : marketingApprovedTemplates.filter((t) => t.campaign_type === campOccasion)
+  ).sort((a, b) => Number(Boolean(b.is_default)) - Number(Boolean(a.is_default)));
+
+  const handleCampOccasionChange = (val: string) => {
+    setCampOccasion(val);
+    const matches = (
+      val === 'ALL'
+        ? marketingApprovedTemplates
+        : marketingApprovedTemplates.filter((t) => t.campaign_type === val)
+    ).sort((a, b) => Number(Boolean(b.is_default)) - Number(Boolean(a.is_default)));
+    if (matches.length > 0) {
+      setCampTemplateId(matches[0].id);
+    } else {
+      setCampTemplateId('');
+    }
+  };
+  const marketingDynamicFields = dynamicFields.filter((f) => f.source_type !== 'SYSTEM');
+  const FRIENDLY_FIELD_META: Record<string, { label: string; description: string }> = {
+    first_name: { label: 'Tên gọi khách hàng', description: 'Tên riêng để xưng hô thân mật (VD: Trang)' },
+    last_name: { label: 'Họ khách hàng', description: 'Họ của khách hàng trong hồ sơ' },
+    full_name: { label: 'Họ và tên đầy đủ', description: 'Họ tên đầy đủ của khách hàng' },
+    gender: { label: 'Danh xưng', description: 'Anh / Chị / Quý khách' },
+    dob: { label: 'Ngày sinh', description: 'Dùng để gửi chúc mừng sinh nhật' },
+    company_name: { label: 'Tên doanh nghiệp', description: 'Công ty hoặc đơn vị công tác của khách' },
+    email: { label: 'Địa chỉ Email', description: 'Email liên hệ chính của khách hàng' },
+    phone: { label: 'Số điện thoại', description: 'Số điện thoại liên hệ của khách hàng' },
+    deal_name: { label: 'Tên gói dịch vụ / Cơ hội', description: 'Tên gói giải pháp khách đang quan tâm' },
+    expected_budget: { label: 'Ngân sách dự kiến', description: 'Mức ngân sách ghi nhận trên báo giá' },
+    param1: { label: 'Nội dung ưu đãi / Quà tặng', description: 'Điền riêng khi tạo mỗi chiến dịch (VD: Giảm 15%)' },
+    param2: { label: 'Hạn áp dụng / Ghi chú thêm', description: 'Điền riêng khi tạo mỗi chiến dịch (VD: 31/12/2026)' },
+  };
   const customCampaignFields = dynamicFields.filter(
     (f) => f.source_type === 'CAMPAIGN_PARAM' && !['param1', 'param2'].includes(f.field_key),
   );
@@ -888,9 +919,9 @@ export default function CampaignsPage() {
                   ? 'bg-white text-rose-600 shadow-xs'
                   : 'text-slate-500 hover:text-slate-700'
               }`}
-              title="Dùng Google Gemini Cloud"
+              title="Dùng Google Gemini (gọi trực tiếp từ Backend)"
             >
-              ✨ Gemini (n8n)
+              ✨ Gemini
             </button>
             <button
               type="button"
@@ -942,8 +973,8 @@ export default function CampaignsPage() {
           <div className="text-xs text-slate-400 mt-1">Chỉ mẫu APPROVED mới được phát hành</div>
         </div>
         <div className="bg-white p-5 rounded-2xl border border-rose-100/70 shadow-sm">
-          <div className="text-xs font-semibold text-rose-600 uppercase tracking-wider">Trường Cá Nhân Hóa</div>
-          <div className="text-2xl font-black text-rose-700 mt-2">{dynamicFields.length}</div>
+          <div className="text-xs font-semibold text-rose-600 uppercase tracking-wider">Thông Tin Cá Nhân Hóa</div>
+          <div className="text-2xl font-black text-rose-700 mt-2">{marketingDynamicFields.length}</div>
           <div className="text-xs text-slate-400 mt-1">Tự động điền tên, công ty, ngày sinh...</div>
         </div>
         <div className="bg-white p-5 rounded-2xl border border-rose-100/70 shadow-sm">
@@ -977,7 +1008,7 @@ export default function CampaignsPage() {
             }`}
           >
             <Variable className="w-4 h-4" />
-            <span>2. Trường Cá Nhân Hóa ({dynamicFields.length})</span>
+            <span>2. Trường Cá Nhân Hóa ({marketingDynamicFields.length})</span>
           </button>
           <button
             onClick={() => setActiveTab('campaigns')}
@@ -1015,7 +1046,7 @@ export default function CampaignsPage() {
           {/* Filters */}
           <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200/80">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-xs font-bold text-slate-500 mr-1">Mùa / Chiến dịch:</span>
+              <span className="text-xs font-bold text-slate-500 mr-1">Chủ đề / Dịp lễ:</span>
               {['ALL', ...HOLIDAY_CAMPAIGN_TYPES].map((ct) => (
                 <button
                   key={ct}
@@ -1141,11 +1172,8 @@ export default function CampaignsPage() {
                       </div>
                       {tpl.ai_score !== null && (
                         <div className="flex items-center gap-1.5 text-xs">
-                          <span className="font-black text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
-                            AI Score: {tpl.ai_score}/100
-                          </span>
-                          <span className="text-[11px] text-slate-500">
-                            (ND:{tpl.ai_content_score} &bull; Giờ:{tpl.ai_timing_score} &bull; Tệp:{tpl.ai_audience_score})
+                          <span className="font-black text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-full">
+                            AI Nội Dung: {tpl.ai_content_score ?? tpl.ai_score}/100
                           </span>
                         </div>
                       )}
@@ -1215,7 +1243,7 @@ export default function CampaignsPage() {
                     </button>
                   )}
 
-                  {tpl.status !== 'REJECTED' && (
+                  {tpl.status === 'PENDING_APPROVAL' && (
                     <button
                       onClick={() => handleRejectTemplate(tpl.id)}
                       disabled={busyId === `reject-${tpl.id}`}
@@ -1224,16 +1252,6 @@ export default function CampaignsPage() {
                       <XCircle className="w-3.5 h-3.5" />
                       <span>Từ Chối</span>
                     </button>
-                  )}
-
-                  {tpl.status === 'APPROVED' && (
-                    <Link
-                      href={`/landing?templateId=${tpl.id}`}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 text-xs font-bold transition ml-auto"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Mở Landing Page</span>
-                    </Link>
                   )}
                 </div>
               </div>
@@ -1247,53 +1265,58 @@ export default function CampaignsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="p-4 border-b border-slate-100 bg-slate-50/60">
-              <h3 className="font-bold text-slate-900 text-sm">Danh Mục Biến Động Lưu Trong PostgreSQL</h3>
+              <h3 className="font-bold text-slate-900 text-sm">Thông Tin Tự Động Điền Vào Email</h3>
               <p className="text-xs text-slate-500">
-                Mọi biến trong Template đều phải khớp bảng này — Backend tự động ánh xạ dữ liệu khách hàng &amp; chặn biến lạ.
+                Khi gửi thư, hệ thống tự lấy thông tin thật của từng khách hàng để điền đúng vào mẫu email.
               </p>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                   <tr>
-                    <th className="px-4 py-3">Cú Pháp Biến</th>
-                    <th className="px-4 py-3">Tên Hiển Thị</th>
-                    <th className="px-4 py-3">Nguồn Dữ Liệu</th>
-                    <th className="px-4 py-3">Giá Trị Dự Phòng</th>
+                    <th className="px-4 py-3">Thông Tin Hiển Thị</th>
+                    <th className="px-4 py-3">Mã Chèn Mẫu</th>
+                    <th className="px-4 py-3">Lấy Dữ Liệu Từ</th>
+                    <th className="px-4 py-3">Mặc Định Khi Trống</th>
                     <th className="px-4 py-3 text-right">Xóa</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {dynamicFields.map((f) => (
-                    <tr key={f.id} className="hover:bg-blue-50/20">
-                      <td className="px-4 py-3 font-mono font-bold text-indigo-700">{`{{${f.field_key}}}`}</td>
-                      <td className="px-4 py-3">
-                        <div className="font-semibold text-slate-800">{f.label}</div>
-                        <div className="text-[11px] text-slate-400">{f.description}</div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium">
-                          {f.source_type === 'CUSTOMER'
-                            ? 'Hồ sơ Khách hàng'
-                            : f.source_type === 'DEAL'
-                            ? 'Hồ sơ Báo giá'
-                            : f.source_type === 'CAMPAIGN_PARAM'
-                            ? 'Thông số Chiến dịch'
-                            : 'Hệ thống'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">{f.fallback_value || <span className="text-slate-300">(trống)</span>}</td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => handleDeleteDynamicField(f.id)}
-                          className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                          title="Xóa biến động"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {marketingDynamicFields.map((f) => {
+                    const meta = FRIENDLY_FIELD_META[f.field_key];
+                    return (
+                      <tr key={f.id} className="hover:bg-rose-50/20">
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-800">{meta?.label || f.label}</div>
+                          <div className="text-[11px] text-slate-400">{meta?.description || f.description}</div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-100 font-mono text-[11px] font-semibold">
+                            {`{{${f.field_key}}}`}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium">
+                            {f.source_type === 'CUSTOMER'
+                              ? 'Hồ sơ khách hàng'
+                              : f.source_type === 'DEAL'
+                              ? 'Thông tin báo giá'
+                              : 'Nhập khi tạo chiến dịch'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">{f.fallback_value || <span className="text-slate-300">(để trống)</span>}</td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            onClick={() => handleDeleteDynamicField(f.id)}
+                            className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                            title="Xóa thông tin này"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1301,58 +1324,58 @@ export default function CampaignsPage() {
 
           <form onSubmit={handleAddDynamicField} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4 h-fit">
             <div>
-              <h3 className="font-bold text-slate-900 text-sm">Thêm Biến Động Mới Vào DB</h3>
-              <p className="text-xs text-slate-500 mt-0.5">Khai báo thêm tham số động cho các chiến dịch Email Marketing mới.</p>
+              <h3 className="font-bold text-slate-900 text-sm">Thêm Thông Tin Mới</h3>
+              <p className="text-xs text-slate-500 mt-0.5">Tạo thêm mục thông tin mới để tự động chèn vào mẫu email.</p>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Mã biến (field_key)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Mã viết tắt (không dấu, viết liền)</label>
               <input
                 type="text"
                 required
-                placeholder="VD: param3, branch_name"
+                placeholder="VD: chi_nhanh, ma_khach"
                 value={newFieldKey}
                 onChange={(e) => setNewFieldKey(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-blue-500"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-rose-500"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Tên hiển thị</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Tên gọi dễ nhớ</label>
               <input
                 type="text"
                 required
                 placeholder="VD: Tên chi nhánh hỗ trợ"
                 value={newFieldLabel}
                 onChange={(e) => setNewFieldLabel(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-rose-500"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Nguồn ánh xạ</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Lấy dữ liệu từ</label>
               <select
                 value={newFieldSource}
                 onChange={(e) => setNewFieldSource(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:border-blue-500"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:border-rose-500"
               >
-                <option value="CAMPAIGN_PARAM">Tham số chiến dịch (CAMPAIGN_PARAM)</option>
-                <option value="CUSTOMER">Hồ sơ khách hàng (CUSTOMER)</option>
-                <option value="DEAL">Cơ hội bán hàng (DEAL)</option>
+                <option value="CAMPAIGN_PARAM">Nhập khi tạo chiến dịch</option>
+                <option value="CUSTOMER">Hồ sơ khách hàng (CRM)</option>
+                <option value="DEAL">Thông tin báo giá</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Giá trị dự phòng (Fallback)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Giá trị mặc định (nếu khách chưa có)</label>
               <input
                 type="text"
                 placeholder="VD: Chi nhánh Đà Nẵng"
                 value={newFieldFallback}
                 onChange={(e) => setNewFieldFallback(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-rose-500"
               />
             </div>
             <button
               type="submit"
-              className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer"
+              className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition cursor-pointer"
             >
-              + Lưu Biến Động Vào Database
+              + Lưu Thông Tin Mới
             </button>
           </form>
         </div>
@@ -1381,17 +1404,41 @@ export default function CampaignsPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Chọn Template Email đã duyệt (APPROVED)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Chọn Chủ đề / Dịp lễ</label>
+              <select
+                value={campOccasion}
+                onChange={(e) => handleCampOccasionChange(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:border-rose-500"
+              >
+                <option value="ALL">-- Tất cả dịp lễ ({marketingApprovedTemplates.length} mẫu) --</option>
+                {HOLIDAY_CAMPAIGN_TYPES.map((ct) => {
+                  const count = marketingApprovedTemplates.filter((t) => t.campaign_type === ct).length;
+                  return (
+                    <option key={ct} value={ct}>
+                      {CAMPAIGN_TYPE_LABELS[ct] || ct} ({count} mẫu)
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Mẫu Email ({campOccasion === 'ALL' ? 'tự ưu tiên mẫu Mặc định' : 'tự chọn Mặc định của dịp'})
+              </label>
               <select
                 required
                 value={campTemplateId}
                 onChange={(e) => setCampTemplateId(e.target.value ? Number(e.target.value) : '')}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:border-blue-500"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:border-rose-500"
               >
-                <option value="">-- Chọn mẫu đã được duyệt ({approvedTemplates.length} mẫu) --</option>
-                {approvedTemplates.map((t) => (
+                <option value="">
+                  {occasionTemplates.length === 0
+                    ? '-- Chưa có mẫu đã duyệt cho dịp này --'
+                    : `-- Chọn mẫu (${occasionTemplates.length} mẫu) --`}
+                </option>
+                {occasionTemplates.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.is_default ? '★ ' : ''}#{t.id} {t.name} (AI: {t.ai_score || 90}đ)
+                    {t.is_default ? '★ Mặc định: ' : ''}#{t.id} {t.name} (AI: {t.ai_content_score ?? t.ai_score ?? 90}đ)
                   </option>
                 ))}
               </select>
@@ -1421,21 +1468,21 @@ export default function CampaignsPage() {
             </div>
             <div className="grid grid-cols-1 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Giá trị {`{{param1}}`}</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Nội dung ưu đãi / Thông điệp</label>
                 <input
                   type="text"
                   value={campParam1}
                   onChange={(e) => setCampParam1(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-rose-500"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Giá trị {`{{param2}}`}</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Thời hạn áp dụng / Ghi chú</label>
                 <input
                   type="text"
                   value={campParam2}
                   onChange={(e) => setCampParam2(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-rose-500"
                 />
               </div>
               {customCampaignFields.map((cf) => (
@@ -1486,9 +1533,9 @@ export default function CampaignsPage() {
                     </h4>
                     <p className="text-xs text-slate-500 mt-0.5">
                       Template: <b className="text-slate-700">{camp.template_name}</b> &bull; Giờ hẹn:{' '}
-                      <b>{camp.scheduled_at ? new Date(camp.scheduled_at).toLocaleString('vi-VN') : 'Ngay'}</b> &bull; param1:{' '}
-                      <code className="text-indigo-600">{camp.param1_value || 'N/A'}</code> &bull; param2:{' '}
-                      <code className="text-indigo-600">{camp.param2_value || 'N/A'}</code>
+                      <b>{camp.scheduled_at ? new Date(camp.scheduled_at).toLocaleString('vi-VN') : 'Ngay'}</b> &bull; Ưu đãi:{' '}
+                      <span className="font-semibold text-rose-600">{camp.param1_value || 'Không có'}</span> &bull; Hạn áp dụng:{' '}
+                      <span className="font-semibold text-rose-600">{camp.param2_value || 'Không có'}</span>
                     </p>
                   </div>
                   {camp.ai_readiness_score !== null && camp.ai_readiness_score !== undefined && (
@@ -1536,7 +1583,7 @@ export default function CampaignsPage() {
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
                   >
                     <Eye className="w-3.5 h-3.5" />
-                    <span>Xem Trước Ghép Biến &amp; Rào Chắn</span>
+                    <span>Xem Trước Email</span>
                   </button>
 
                   <button
@@ -1874,15 +1921,15 @@ export default function CampaignsPage() {
                   <span className="text-[11px] text-slate-400">{tplBody.length} ký tự</span>
                 </div>
                 <div className="flex flex-wrap gap-1 mb-2">
-                  {dynamicFields.map((f) => (
+                  {marketingDynamicFields.map((f) => (
                     <button
                       key={f.id}
                       type="button"
                       onClick={() => insertFieldToken(f.field_key)}
-                      className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-mono font-semibold cursor-pointer"
-                      title={f.label}
+                      className="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold cursor-pointer"
+                      title={`Chèn {{${f.field_key}}}`}
                     >
-                      +{`{{${f.field_key}}}`}
+                      + {FRIENDLY_FIELD_META[f.field_key]?.label || f.label}
                     </button>
                   ))}
                 </div>

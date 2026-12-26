@@ -79,6 +79,8 @@ export default function ApprovalPage() {
   const [actionMsg, setActionMsg] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
   // Dual-mode state
+  const [aiEngineMode, setAiEngineMode] = useState<'gemini_n8n' | 'qwen_self_hosted'>('gemini_n8n');
+  const [rewritingId, setRewritingId] = useState<number | null>(null);
   const [approvalSettings, setApprovalSettings] = useState<ApprovalSettings>({
     mode: 'HUMAN',
     debounce_seconds: 30,
@@ -264,11 +266,13 @@ export default function ApprovalPage() {
 
     setActionMsg({
       type: 'info',
-      text: `Đang gửi email phản hồi tới khách hàng qua SMTP...`,
+      text:
+        aiEngineMode === 'qwen_self_hosted'
+          ? 'Đang gửi email phản hồi trực tiếp qua Backend (AI Local mode)...'
+          : 'Đang gửi email phản hồi tới khách hàng qua Gemini (n8n)...',
     });
 
     try {
-      // Gọi NestJS Backend PATCH /api/v1/drafts/:id/status (Backend tự chuyển tiếp Luồng 5 n8n server-to-server & failover Brevo nếu n8n lỗi)
       const patchRes = await fetch(`${API_BASE_URL}/api/v1/drafts/${draft.id}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -279,7 +283,9 @@ export default function ApprovalPage() {
           proposed_body: finalBody,
           subject: finalSubject,
           html_content: finalBody,
-          trigger_n8n: true,
+          trigger_n8n: aiEngineMode === 'gemini_n8n',
+          send_direct: aiEngineMode === 'qwen_self_hosted',
+          ai_engine: aiEngineMode,
         }),
       });
 
@@ -328,6 +334,38 @@ export default function ApprovalPage() {
       setActionMsg({ type: 'error', text: `Lỗi: ${err.message}` });
     } finally {
       setActionLoading(null);
+    }
+  };
+
+  const handleRewriteWithAi = async (draft: Draft) => {
+    setRewritingId(draft.id);
+    setActionMsg({
+      type: 'info',
+      text:
+        aiEngineMode === 'qwen_self_hosted'
+          ? `Đang dùng AI Local (Ollama) viết lại bản thảo #${draft.id}...`
+          : `Đang dùng Gemini viết lại bản thảo #${draft.id}...`,
+    });
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/drafts/${draft.id}/rewrite`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ai_engine: aiEngineMode }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setActionMsg({
+          type: 'success',
+          text: `Đã soạn lại bản thảo #${draft.id} bằng ${aiEngineMode === 'qwen_self_hosted' ? 'AI Local' : 'Gemini'}!`,
+        });
+        fetchDrafts();
+      } else {
+        throw new Error(data.message || 'Không thể soạn lại bản thảo');
+      }
+    } catch (err: any) {
+      setActionMsg({ type: 'error', text: `Lỗi AI soạn lại: ${err.message}` });
+    } finally {
+      setRewritingId(null);
     }
   };
 
@@ -410,6 +448,33 @@ export default function ApprovalPage() {
 
         {/* Header Right Actions: Dual-Mode Toggle & Refresh */}
         <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setAiEngineMode('gemini_n8n')}
+              className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                aiEngineMode === 'gemini_n8n'
+                  ? 'bg-white text-rose-600 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+              title="Duyệt gửi qua n8n Flow 05 và soạn lại bằng Gemini"
+            >
+              ✨ Gemini (n8n)
+            </button>
+            <button
+              type="button"
+              onClick={() => setAiEngineMode('qwen_self_hosted')}
+              className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                aiEngineMode === 'qwen_self_hosted'
+                  ? 'bg-white text-indigo-600 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+              title="Gửi trực tiếp từ Backend và soạn lại bằng AI Local (Ollama)"
+            >
+              🧠 AI Local
+            </button>
+          </div>
+
           {/* Dual-Mode Segmented Control */}
           <div className="bg-rose-50/80 p-1 rounded-xl border border-rose-200/80 flex items-center gap-1 shadow-xs">
             <button
@@ -765,13 +830,31 @@ export default function ApprovalPage() {
                         Tiêu đề thư phản hồi
                       </label>
                       {!isEditing && draft.status === 'PENDING_APPROVAL' && (
-                        <button
-                          onClick={() => startEdit(draft)}
-                          className="text-xs text-rose-600 hover:text-rose-700 flex items-center gap-1 font-bold"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>Chỉnh sửa nội dung</span>
-                        </button>
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            disabled={rewritingId === draft.id}
+                            onClick={() => handleRewriteWithAi(draft)}
+                            className="text-xs text-indigo-600 hover:text-indigo-700 flex items-center gap-1 font-bold disabled:opacity-50 cursor-pointer"
+                            title={`Nhờ ${aiEngineMode === 'qwen_self_hosted' ? 'AI Local' : 'Gemini'} viết lại nội dung`}
+                          >
+                            <Bot className="w-3.5 h-3.5" />
+                            <span>
+                              {rewritingId === draft.id
+                                ? 'Đang soạn lại...'
+                                : aiEngineMode === 'qwen_self_hosted'
+                                ? 'AI Local Soạn Lại'
+                                : 'Gemini Soạn Lại'}
+                            </span>
+                          </button>
+                          <button
+                            onClick={() => startEdit(draft)}
+                            className="text-xs text-rose-600 hover:text-rose-700 flex items-center gap-1 font-bold cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>Chỉnh sửa nội dung</span>
+                          </button>
+                        </div>
                       )}
                     </div>
 

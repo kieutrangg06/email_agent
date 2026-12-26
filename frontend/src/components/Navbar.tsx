@@ -17,7 +17,6 @@ import {
   AlertTriangle,
   Cpu,
   Megaphone,
-  Globe,
 } from 'lucide-react';
 import { API_BASE_URL } from '../lib/api';
 
@@ -173,13 +172,6 @@ export function Navbar() {
       href: '/campaigns',
       label: 'Templates',
       icon: Megaphone,
-      activeColor: 'text-rose-600 bg-rose-50 border-rose-200/80',
-      iconColor: 'text-rose-500',
-    },
-    {
-      href: '/landing',
-      label: 'Landing',
-      icon: Globe,
       activeColor: 'text-rose-600 bg-rose-50 border-rose-200/80',
       iconColor: 'text-rose-500',
     },

@@ -769,7 +769,14 @@ export class DraftsService implements OnModuleInit {
         });
       }
     } else if (updated && isSent) {
-      this.logger.log(`Draft ${updated.ticket_code} approved & updated to ${finalStatus}. Outbound dispatch managed by n8n Flow 05.`);
+      if (payload.send_direct === true || payload.ai_engine === 'qwen_self_hosted') {
+        await this.mailService.sendApprovedReplyToCustomer(updated).catch((e: any) => {
+          this.logger.error(`Direct MailService send failed for draft #${id}: ${e?.message}`);
+        });
+        this.logger.log(`Draft ${updated.ticket_code} approved & sent directly via Backend MailService (AI Local mode).`);
+      } else {
+        this.logger.log(`Draft ${updated.ticket_code} approved & updated to ${finalStatus}. Outbound dispatch managed by n8n Flow 05.`);
+      }
     }
 
     // Emit SSE event
@@ -872,6 +879,41 @@ export class DraftsService implements OnModuleInit {
         confidence_score: 94.0,
       });
     }
+  }
+
+  async rewriteDraftWithAi(id: number, aiEngine: 'gemini_n8n' | 'qwen_self_hosted' = 'gemini_n8n') {
+    const draft = await this.getDraftById(id);
+    const systemPrompt = `Bạn là chuyên viên chăm sóc khách hàng & hỗ trợ kỹ thuật doanh nghiệp. Hãy viết lại tiêu đề và nội dung email phản hồi chuyên nghiệp, rõ ràng, lịch sự bằng tiếng Việt dựa trên câu hỏi gốc của khách hàng.
+Trả về đúng JSON gồm 2 trường: {"proposed_subject": "...", "proposed_body": "..."}`;
+    const userPrompt = `Mã vé: ${draft.ticket_code || 'N/A'}
+Email gốc từ khách (${draft.recipient_email || ''}):
+Tiêu đề: ${draft.original_subject || draft.subject || ''}
+Nội dung: ${draft.original_body || ''}
+
+Bản nháp hiện tại:
+Tiêu đề: ${draft.proposed_subject || draft.subject || ''}
+Nội dung: ${draft.proposed_body || draft.html_content || ''}`;
+
+    const aiRes = await this.marketingService.callAiJson(systemPrompt, userPrompt, aiEngine);
+    const newSubject = String(aiRes.data?.proposed_subject || '').trim() || draft.proposed_subject || draft.subject;
+    const newBody = String(aiRes.data?.proposed_body || '').trim() || draft.proposed_body || draft.html_content;
+
+    const updated = await this.db.query(
+      `UPDATE email_drafts
+       SET proposed_subject = $1,
+           proposed_body = $2,
+           subject = $1,
+           html_content = $2
+       WHERE id = $3
+       RETURNING *;`,
+      [newSubject, newBody, id],
+    );
+
+    return {
+      success: true,
+      ai_engine: aiRes.engine,
+      draft: updated.rows[0] || draft,
+    };
   }
 
   validateReviewer(reviewerEmail: string) {

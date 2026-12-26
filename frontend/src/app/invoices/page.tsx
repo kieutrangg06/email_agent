@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { API_BASE_URL } from '../../lib/api';
-import { FileText, ShieldCheck, AlertCircle, RefreshCw, CheckCircle2, XCircle, Search, Plus, X, Send, Paperclip, UploadCloud } from 'lucide-react';
+import { FileText, ShieldCheck, AlertCircle, RefreshCw, CheckCircle2, XCircle, Search, Plus, X, Send } from 'lucide-react';
 
 interface Invoice {
   id: number;
@@ -29,34 +29,29 @@ interface Invoice {
   created_at: string;
 }
 
-interface AuditLog {
-  id: number;
-  event_type: string;
-  workflow_id: string;
-  description: string;
-  created_at: string;
-}
-
 export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'invoices' | 'logs'>('invoices');
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'VALIDATED' | 'DISCREPANCY_FLAGGED'>('ALL');
   const [search, setSearch] = useState('');
+  const [aiEngineMode, setAiEngineMode] = useState<'gemini_n8n' | 'qwen_self_hosted'>('gemini_n8n');
+  const [showAuditModal, setShowAuditModal] = useState(false);
+  const [auditSubject, setAuditSubject] = useState('Gửi hóa đơn VAT thanh toán hợp đồng HD-2026-009');
+  const [auditSellerName, setAuditSellerName] = useState('Công ty CP Phần Mềm VKU');
+  const [auditTaxId, setAuditTaxId] = useState('0401987654');
+  const [auditBody, setAuditBody] = useState(
+    'Kính gửi Kế toán, đơn vị chúng tôi gửi hóa đơn HD-2026-009 (MST: 0401987654). Tiền hàng: 10.000.000 đ. VAT (10%): 1.000.000 đ. Tổng thanh toán: 11.000.000 đ.',
+  );
+  const [auditing, setAuditing] = useState(false);
+  const [auditNotice, setAuditNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [invRes, logRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/v1/finance/invoices`).then((r) => (r.ok ? r.json() : [])),
-        fetch(`${API_BASE_URL}/api/v1/finance/audit-logs`).then((r) => (r.ok ? r.json() : [])),
-      ]);
+      const invRes = await fetch(`${API_BASE_URL}/api/v1/finance/invoices`).then((r) => (r.ok ? r.json() : []));
       setInvoices(Array.isArray(invRes) ? invRes : []);
-      setAuditLogs(Array.isArray(logRes) ? logRes : []);
     } catch {
       setInvoices([]);
-      setAuditLogs([]);
     } finally {
       setLoading(false);
     }
@@ -65,6 +60,56 @@ export default function InvoicesPage() {
   useEffect(() => {
     fetchData();
   }, []);
+
+  const handleRunInvoiceAudit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuditing(true);
+    setAuditNotice(null);
+    try {
+      if (aiEngineMode === 'qwen_self_hosted') {
+        const res = await fetch(`${API_BASE_URL}/api/v1/ai/process-inbound`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sender_name: auditSellerName,
+            sender_email: 'trangltk.24it@vku.udn.vn',
+            subject: auditSubject,
+            body: auditBody,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'AI Local đối soát thất bại');
+        setAuditNotice({
+          type: 'success',
+          text: `Đã đối soát xong bằng AI Local (qwen2.5:1.5b)! Kết quả đã cập nhật vào bảng.`,
+        });
+      } else {
+        const res = await fetch(`${API_BASE_URL}/api/v1/finance/n8n-trigger`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            seller_name: auditSellerName,
+            seller_tax_id: auditTaxId,
+            sender_email: 'trangltk.24it@vku.udn.vn',
+            subject: auditSubject,
+            body: auditBody,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Gemini (n8n) đối soát thất bại');
+        setAuditNotice({
+          type: 'success',
+          text: `Đã đối soát xong bằng Gemini (n8n)! Kết quả đã cập nhật vào bảng.`,
+        });
+      }
+      setShowAuditModal(false);
+      await fetchData();
+    } catch (err: any) {
+      setAuditNotice({ type: 'error', text: err.message || 'Lỗi khi đối soát hóa đơn' });
+    } finally {
+      setAuditing(false);
+    }
+  };
 
 
   const filteredInvoices = invoices.filter((inv) => {
@@ -95,10 +140,43 @@ export default function InvoicesPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setAiEngineMode('gemini_n8n')}
+              className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                aiEngineMode === 'gemini_n8n'
+                  ? 'bg-white text-rose-600 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+              title="Đối soát hóa đơn qua Gemini (n8n)"
+            >
+              ✨ Gemini (n8n)
+            </button>
+            <button
+              type="button"
+              onClick={() => setAiEngineMode('qwen_self_hosted')}
+              className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                aiEngineMode === 'qwen_self_hosted'
+                  ? 'bg-white text-indigo-600 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+              title="Đối soát hóa đơn bằng AI Local (Ollama)"
+            >
+              🧠 AI Local
+            </button>
+          </div>
+          <button
+            onClick={() => setShowAuditModal(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white text-xs sm:text-sm font-bold transition shadow-md shadow-rose-200 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Đối Soát Hóa Đơn</span>
+          </button>
           <button
             onClick={fetchData}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 border border-rose-200 text-slate-700 text-xs sm:text-sm font-medium transition shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 border border-rose-200 text-slate-700 text-xs sm:text-sm font-medium transition shadow-xs cursor-pointer"
             title="Tải lại dữ liệu"
           >
             <RefreshCw className="w-4 h-4 text-rose-500" />
@@ -106,6 +184,21 @@ export default function InvoicesPage() {
           </button>
         </div>
       </div>
+
+      {auditNotice && (
+        <div
+          className={`px-4 py-3 rounded-xl border text-xs font-medium flex items-center justify-between ${
+            auditNotice.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <span>{auditNotice.text}</span>
+          <button onClick={() => setAuditNotice(null)} className="p-1 hover:opacity-70 cursor-pointer">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -142,61 +235,43 @@ export default function InvoicesPage() {
         </div>
       </div>
 
-      {/* Tabs & Search */}
+      {/* Header & Search */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-3">
-        <div className="flex items-center gap-4">
-          <button
-            onClick={() => setActiveTab('invoices')}
-            className={`font-semibold text-sm transition pb-2 border-b-2 flex items-center gap-1.5 ${
-              activeTab === 'invoices' ? 'border-rose-600 text-rose-600' : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <FileText className="w-4 h-4" />
-            <span>Danh Sách Hóa Đơn ({invoices.length})</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('logs')}
-            className={`font-semibold text-sm transition pb-2 border-b-2 flex items-center gap-1.5 ${
-              activeTab === 'logs' ? 'border-rose-600 text-rose-600' : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>Nhật Ký Kiểm Toán ({auditLogs.length})</span>
-          </button>
+        <div className="font-semibold text-sm pb-2 border-b-2 border-rose-600 text-rose-600 flex items-center gap-1.5 w-fit">
+          <FileText className="w-4 h-4" />
+          <span>Danh Sách Hóa Đơn ({invoices.length})</span>
         </div>
 
-        {activeTab === 'invoices' && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Tìm số HĐ, đơn vị..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-rose-400"
-              />
-            </div>
-            {(['ALL', 'VALIDATED', 'DISCREPANCY_FLAGGED'] as const).map((st) => (
-              <button
-                key={st}
-                onClick={() => setFilterStatus(st)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                  filterStatus === st ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {st === 'ALL' ? 'Tất cả' : st === 'VALIDATED' ? 'Hợp lệ' : 'Sai lệch'}
-              </button>
-            ))}
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Tìm số HĐ, đơn vị..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-rose-400"
+            />
           </div>
-        )}
+          {(['ALL', 'VALIDATED', 'DISCREPANCY_FLAGGED'] as const).map((st) => (
+            <button
+              key={st}
+              onClick={() => setFilterStatus(st)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                filterStatus === st ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {st === 'ALL' ? 'Tất cả' : st === 'VALIDATED' ? 'Hợp lệ' : 'Sai lệch'}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Main Table Content */}
       <div className="bg-white rounded-2xl border border-rose-100/70 shadow-sm overflow-hidden">
         {loading ? (
           <div className="p-12 text-center text-slate-400">Đang tải dữ liệu hóa đơn kế toán...</div>
-        ) : activeTab === 'invoices' ? (
+        ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50/80 text-slate-600 font-semibold border-b border-slate-200">
@@ -276,39 +351,115 @@ export default function InvoicesPage() {
               </tbody>
             </table>
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50/80 text-slate-600 font-semibold border-b border-slate-200">
-                <tr>
-                  <th className="px-5 py-3.5">Mã Nhật Ký</th>
-                  <th className="px-5 py-3.5">Sự Kiện Kiểm Toán</th>
-                  <th className="px-5 py-3.5">Quy Trình (Workflow)</th>
-                  <th className="px-5 py-3.5">Mô Tả Đối Soát</th>
-                  <th className="px-5 py-3.5">Thời Gian</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {auditLogs.map((log) => (
-                  <tr key={log.id} className="hover:bg-rose-50/20 transition">
-                    <td className="px-5 py-4 font-mono text-xs text-slate-400">#{log.id}</td>
-                    <td className="px-5 py-4">
-                      <span className="font-semibold text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                        {log.event_type}
-                      </span>
-                    </td>
-                    <td className="px-5 py-4 text-xs text-slate-600 font-mono">{log.workflow_id || 'System'}</td>
-                    <td className="px-5 py-4 text-xs text-slate-800">{log.description}</td>
-                    <td className="px-5 py-4 text-xs text-slate-400 font-mono">
-                      {new Date(log.created_at).toLocaleString('vi-VN')}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
         )}
       </div>
+
+      {showAuditModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-rose-100 shadow-2xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-bold text-slate-900 text-base">Đối Soát Hóa Đơn VAT</h3>
+                <p className="text-xs text-slate-500">
+                  Đang dùng chế độ: <b>{aiEngineMode === 'qwen_self_hosted' ? '🧠 AI Local' : '✨ Gemini (n8n)'}</b>
+                </p>
+              </div>
+              <button onClick={() => setShowAuditModal(false)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuditSubject('Hóa đơn VAT hợp lệ HD-2026-009');
+                  setAuditSellerName('Công ty CP Phần Mềm VKU');
+                  setAuditTaxId('0401987654');
+                  setAuditBody('Kính gửi Kế toán, gửi hóa đơn HD-2026-009 (MST: 0401987654). Tiền hàng: 10.000.000 đ. VAT (10%): 1.000.000 đ. Tổng thanh toán: 11.000.000 đ.');
+                }}
+                className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold hover:bg-emerald-100 cursor-pointer"
+              >
+                Mẫu Hợp Lệ (10tr + 1tr = 11tr)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuditSubject('Kiểm tra hóa đơn HD-AUDIT-009');
+                  setAuditSellerName('Công ty Thiết Bị An Phát');
+                  setAuditTaxId('0401999888');
+                  setAuditBody('Kính gửi Kế toán, gửi hóa đơn HD-AUDIT-009 (MST: 0401999888). Tiền hàng: 10.000.000 đ. VAT (10%): 1.000.000 đ. Tổng thanh toán: 15.000.000 đ.');
+                }}
+                className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold hover:bg-rose-100 cursor-pointer"
+              >
+                Mẫu Sai Lệch (10tr + 1tr != 15tr)
+              </button>
+            </div>
+
+            <form onSubmit={handleRunInvoiceAudit} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Đơn vị phát hành</label>
+                  <input
+                    type="text"
+                    required
+                    value={auditSellerName}
+                    onChange={(e) => setAuditSellerName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-rose-400"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Mã số thuế</label>
+                  <input
+                    type="text"
+                    required
+                    value={auditTaxId}
+                    onChange={(e) => setAuditTaxId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono focus:outline-none focus:border-rose-400"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Tiêu đề chứng từ</label>
+                <input
+                  type="text"
+                  required
+                  value={auditSubject}
+                  onChange={(e) => setAuditSubject(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-rose-400"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Nội dung hóa đơn (Tiền hàng, VAT, Tổng tiền)</label>
+                <textarea
+                  rows={4}
+                  required
+                  value={auditBody}
+                  onChange={(e) => setAuditBody(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-rose-400"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAuditModal(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={auditing}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{auditing ? 'Đang đối soát...' : 'Chạy Đối Soát'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
